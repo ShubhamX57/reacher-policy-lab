@@ -1,0 +1,15 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+build/
+dist/
+# Big training outputs stay out of git. The small CSV/JSON files in results/ do get committed.
+runs/
+models/
+data/
+*.zip
+!results/.gitkeep
