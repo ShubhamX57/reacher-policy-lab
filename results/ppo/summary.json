@@ -1,0 +1,86 @@
+{
+  "across_seeds": {
+    "final_distance_mean": {
+      "max": 0.009035131292091688,
+      "mean": 0.006622087041907368,
+      "min": 0.005119385749837794,
+      "n": 5,
+      "std": 0.0017004050206153901
+    },
+    "return_mean": {
+      "max": -3.742215392548621,
+      "mean": -3.8026128637460204,
+      "min": -3.8768826118688082,
+      "n": 5,
+      "std": 0.048759042036630666
+    },
+    "smoothness_mean": {
+      "max": 0.0002263381813686467,
+      "mean": 0.00021732517686672248,
+      "min": 0.00020713385023748998,
+      "n": 5,
+      "std": 7.658993243307009e-06
+    },
+    "success_rate": {
+      "max": 1.0,
+      "mean": 0.966,
+      "min": 0.93,
+      "n": 5,
+      "std": 0.03361547262794319
+    }
+  },
+  "per_seed": {
+    "0": {
+      "final_distance_mean": 0.005652996868995309,
+      "final_distance_median": 0.0048229024869562796,
+      "final_distance_std": 0.004153021613968736,
+      "n_episodes": 100,
+      "return_mean": -3.8037371377872287,
+      "smoothness_mean": 0.0002183786282481208,
+      "success_rate": 1.0
+    },
+    "1": {
+      "final_distance_mean": 0.009035131292091688,
+      "final_distance_median": 0.006035894786952241,
+      "final_distance_std": 0.008397263241057556,
+      "n_episodes": 100,
+      "return_mean": -3.8768826118688082,
+      "smoothness_mean": 0.00022230827099761408,
+      "success_rate": 0.93
+    },
+    "2": {
+      "final_distance_mean": 0.0077792358549970755,
+      "final_distance_median": 0.005628343506024103,
+      "final_distance_std": 0.0065925890294125395,
+      "n_episodes": 100,
+      "return_mean": -3.8058898944182347,
+      "smoothness_mean": 0.00020713385023748998,
+      "success_rate": 0.93
+    },
+    "3": {
+      "final_distance_mean": 0.005119385749837794,
+      "final_distance_median": 0.004450593902489041,
+      "final_distance_std": 0.004447718825825763,
+      "n_episodes": 100,
+      "return_mean": -3.78433928210721,
+      "smoothness_mean": 0.00021246695348174071,
+      "success_rate": 0.99
+    },
+    "4": {
+      "final_distance_mean": 0.005523685443614973,
+      "final_distance_median": 0.004090812026342295,
+      "final_distance_std": 0.005251575491756875,
+      "n_episodes": 100,
+      "return_mean": -3.742215392548621,
+      "smoothness_mean": 0.0002263381813686467,
+      "success_rate": 0.98
+    }
+  },
+  "seeds": [
+    0,
+    1,
+    2,
+    3,
+    4
+  ]
+}

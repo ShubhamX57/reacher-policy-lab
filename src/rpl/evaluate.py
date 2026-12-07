@@ -1,0 +1,205 @@
+"""Shared evaluation code. Every policy in the project is scored by this file.
+
+The same metrics, the same test seeds and the same file formats are used for
+PPO, BC and DAgger, so their numbers can be compared directly.
+
+Metrics for one episode:
+    final_distance   fingertip to target distance at the last step (m)
+    success          final_distance < success threshold (2 cm by default)
+    episode_return   sum of the env reward
+    smoothness       mean squared change between consecutive actions.
+                     0 means the action never changes. Lower is smoother.
+
+Seeds: we keep three separate seed ranges so nothing used for choosing or
+plotting during training is reused for the final test.
+    0 to 99_999            check_env, training env seeds, demo collection
+    500_000 onwards        validation episodes for learning curves
+    1_000_000 onwards      final test episodes (only used for reported numbers)
+
+Run from the command line to score one policy, for example:
+
+    python -m rpl.evaluate --policy ppo --run-dir runs/ppo/seed_0 --out results/ppo/seed_0
+"""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import json
+import math
+from collections.abc import Callable, Sequence
+from dataclasses import asdict, dataclass
+from pathlib import Path
+from typing import Any
+
+import gymnasium as gym
+import numpy as np
+
+from rpl.config import EnvConfig, env_config_from_dict, load_yaml
+from rpl.envs import make_env
+
+Policy = Callable[[np.ndarray], np.ndarray]
+
+VALIDATION_SEED_START = 500_000
+TEST_SEED_START = 1_000_000
+
+
+def validation_seeds(n: int) -> list[int]:
+    return list(range(VALIDATION_SEED_START, VALIDATION_SEED_START + n))
+
+
+def final_test_seeds(n: int) -> list[int]:
+    return list(range(TEST_SEED_START, TEST_SEED_START + n))
+
+
+@dataclass(frozen=True)
+class EpisodeResult:
+    seed: int
+    final_distance: float
+    success: bool
+    episode_return: float
+    smoothness: float
+    length: int
+
+
+def action_smoothness(actions: np.ndarray) -> float:
+    """Mean of ||a_t - a_(t-1)||^2 over the episode. Returns 0 for fewer than 2 actions."""
+    actions = np.asarray(actions, dtype=np.float64)
+    if actions.ndim != 2:
+        raise ValueError(f"actions must be 2-D (steps, action_dim), got shape {actions.shape}")
+    if len(actions) < 2:
+        return 0.0
+    diffs = np.diff(actions, axis=0)
+    return float(np.mean(np.sum(diffs**2, axis=1)))
+
+
+def run_episode(env: gym.Env, policy: Policy, seed: int) -> EpisodeResult:
+    """Play one full episode with the given reset seed."""
+    obs, _ = env.reset(seed=seed)
+    actions: list[np.ndarray] = []
+    total_reward = 0.0
+    info: dict[str, Any] = {}
+    done = False
+    while not done:
+        action = np.asarray(policy(obs), dtype=np.float32)
+        actions.append(action)
+        obs, reward, terminated, truncated, info = env.step(action)
+        total_reward += float(reward)
+        done = terminated or truncated
+    return EpisodeResult(
+        seed=seed,
+        final_distance=float(info["final_distance"]),
+        success=bool(info["is_success"]),
+        episode_return=total_reward,
+        smoothness=action_smoothness(np.stack(actions)),
+        length=len(actions),
+    )
+
+
+def evaluate_policy(env: gym.Env, policy: Policy, seeds: Sequence[int]) -> list[EpisodeResult]:
+    return [run_episode(env, policy, s) for s in seeds]
+
+
+def summarise(results: Sequence[EpisodeResult]) -> dict[str, float]:
+    """Average the per-episode metrics. Standard deviations here are over episodes."""
+    if not results:
+        raise ValueError("no episodes to summarise")
+    dist = np.array([r.final_distance for r in results])
+    return {
+        "n_episodes": len(results),
+        "success_rate": float(np.mean([r.success for r in results])),
+        "final_distance_mean": float(dist.mean()),
+        "final_distance_std": float(dist.std()),
+        "final_distance_median": float(np.median(dist)),
+        "return_mean": float(np.mean([r.episode_return for r in results])),
+        "smoothness_mean": float(np.mean([r.smoothness for r in results])),
+    }
+
+
+def across_seeds(values: Sequence[float]) -> dict[str, float]:
+    """Mean and spread of one metric across training seeds.
+
+    std uses ddof=1 (sample standard deviation) because the seeds are a small
+    sample of what training could produce. With one seed, std is reported as nan.
+    """
+    v = np.asarray(values, dtype=np.float64)
+    if v.size == 0:
+        raise ValueError("no values")
+    std = float(v.std(ddof=1)) if v.size > 1 else math.nan
+    return {
+        "mean": float(v.mean()),
+        "std": std,
+        "min": float(v.min()),
+        "max": float(v.max()),
+        "n": int(v.size),
+    }
+
+
+def save_json(data: dict[str, Any], path: str | Path) -> None:
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", encoding="utf-8") as f:
+        json.dump(data, f, indent=2, sort_keys=True)
+        f.write("\n")
+
+
+def load_json(path: str | Path) -> dict[str, Any]:
+    with Path(path).open(encoding="utf-8") as f:
+        return json.load(f)
+
+
+def save_episodes_csv(results: Sequence[EpisodeResult], path: str | Path) -> None:
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fields = list(EpisodeResult.__dataclass_fields__)
+    with path.open("w", newline="", encoding="utf-8") as f:
+        writer = csv.DictWriter(f, fieldnames=fields)
+        writer.writeheader()
+        for r in results:
+            writer.writerow(asdict(r))
+
+
+def evaluate_and_save(
+    policy: Policy, env_cfg: EnvConfig, n_episodes: int, out_dir: str | Path
+) -> dict[str, float]:
+    """Score a policy on the fixed test seeds and write test_metrics.json and test_episodes.csv."""
+    env = make_env(env_cfg)
+    try:
+        results = evaluate_policy(env, policy, final_test_seeds(n_episodes))
+    finally:
+        env.close()
+    summary = summarise(results)
+    out_dir = Path(out_dir)
+    save_json(summary, out_dir / "test_metrics.json")
+    save_episodes_csv(results, out_dir / "test_episodes.csv")
+    return summary
+
+
+def main() -> None:
+    from rpl.policies import RandomPolicy, ZeroPolicy, load_ppo_policy
+
+    parser = argparse.ArgumentParser(description="Score a policy on the fixed test seeds.")
+    parser.add_argument("--policy", choices=["ppo", "zero", "random"], required=True)
+    parser.add_argument("--run-dir", help="folder with model.zip and obs_norm.npz (for ppo)")
+    parser.add_argument("--config", default="configs/env.yaml")
+    parser.add_argument("--episodes", type=int, default=100)
+    parser.add_argument("--out", required=True, help="folder to write the results into")
+    args = parser.parse_args()
+
+    env_cfg = env_config_from_dict(load_yaml(args.config))
+    policy: Policy
+    if args.policy == "ppo":
+        if not args.run_dir:
+            parser.error("--run-dir is needed for --policy ppo")
+        policy = load_ppo_policy(args.run_dir)
+    elif args.policy == "zero":
+        policy = ZeroPolicy()
+    else:
+        policy = RandomPolicy(seed=0)
+
+    summary = evaluate_and_save(policy, env_cfg, args.episodes, args.out)
+    print(json.dumps(summary, indent=2))
+
+
+if __name__ == "__main__":
+    main()
