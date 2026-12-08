@@ -1,0 +1,43 @@
+# PPO with domain randomisation. Same settings as configs/ppo.yaml, except that
+# every training episode gets new physics drawn from the ranges below. The
+# policy is never told which physics it got.
+#
+# The ranges cover the "mild" level of each family in configs/robustness.yaml.
+# The "medium" and "strong" levels are outside them on purpose, to see what
+# happens when the shift is bigger than anything seen in training.
+#
+# I first tried wider ranges (configs/ppo_dr_wide.yaml) on a practice run.
+# Training was much slower and the policy did badly even with default physics
+# (judged on validation seeds), so I narrowed the ranges before the real runs.
+# The wide config is kept as an ablation.
+env:
+  env_id: Reacher-v5
+  max_episode_steps: 50
+  success_threshold_m: 0.02
+
+ppo:
+  seeds: [0, 1, 2, 3, 4]
+  total_timesteps: 2949120
+  n_envs: 4
+  normalise_obs: true
+  normalise_reward: true
+  hyperparams:
+    n_steps: 512
+    batch_size: 64
+    n_epochs: 10
+    gamma: 0.9
+    gae_lambda: 0.95
+    learning_rate: 0.0003
+    clip_range: 0.2
+    ent_coef: 0.0
+  learning_rate_schedule: linear
+  eval_every_steps: 81920
+  eval_episodes: 50
+  test_episodes: 100
+  runs_dir: runs/ppo_dr
+  results_dir: results/ppo_dr
+  randomisation:                # uniform [low, high] for each episode
+    mass_scale: [0.7, 1.5]      # arm links and joint armature together
+    damping_scale: [0.5, 4.0]
+    friction: [0.0, 4.0]        # MuJoCo frictionloss on both joints
+    action_noise_std: [0.0, 0.05]

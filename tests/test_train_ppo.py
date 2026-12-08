@@ -153,3 +153,43 @@ def test_short_real_training_beats_random(tmp_path):
     summary = train_one_seed(EnvConfig(), cfg, seed=0)
     # Random actions end about 18 cm away on average (see check_env).
     assert summary["final_distance_mean"] < 0.05
+
+
+def test_repo_dr_config_only_adds_randomisation():
+    _, base = load_ppo_config(REPO_ROOT / "configs" / "ppo.yaml")
+    _, dr = load_ppo_config(REPO_ROOT / "configs" / "ppo_dr.yaml")
+    assert base.ranges() is None
+    assert dr.ranges() is not None
+    assert dr.runs_dir != base.runs_dir and dr.results_dir != base.results_dir
+    same = replace(dr, randomisation=None, runs_dir=base.runs_dir, results_dir=base.results_dir)
+    assert same == base
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [{"gravity": [0.0, 1.0]}, {"mass_scale": [2.0, 1.0]}, {"friction": [-1.0, 1.0]}],
+)
+def test_bad_randomisation_rejected(bad):
+    with pytest.raises(ValueError):
+        PPOConfig(randomisation=bad)
+
+
+def test_dr_training_randomises_train_envs_only(tmp_path, monkeypatch):
+    import rpl.train_ppo as tp
+
+    made = []
+
+    class Spy(tp.DomainRandomisationWrapper):
+        def __init__(self, env, ranges):
+            super().__init__(env, ranges)
+            made.append(self)
+
+    monkeypatch.setattr(tp, "DomainRandomisationWrapper", Spy)
+    ranges = {"mass_scale": [0.5, 2.0], "action_noise_std": [0.0, 0.1]}
+    cfg = replace(tiny_config(tmp_path), randomisation=ranges)
+    train_one_seed(EnvConfig(), cfg, seed=0)
+    # One wrapper per training env. Validation and test envs are not wrapped.
+    assert len(made) == cfg.n_envs
+    assert all(not w.shift.is_nominal for w in made)
+    info = json.loads((tmp_path / "results" / "seed_0" / "run_info.json").read_text())
+    assert info["ppo"]["randomisation"] == ranges

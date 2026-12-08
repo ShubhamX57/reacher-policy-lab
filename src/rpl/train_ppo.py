@@ -14,6 +14,13 @@ For each seed this writes:
 Learning curves use the validation seeds and the final numbers use the test
 seeds (see rpl.evaluate), so the test episodes are never looked at during
 training.
+
+If the config has a `randomisation` section, every training episode gets new
+physics sampled from those ranges (domain randomisation, see rpl.randomise).
+Validation and test episodes always use the default physics, so the numbers
+in learning_curve.csv and test_metrics.json mean the same thing for both
+kinds of run. Robustness to shifted physics is measured separately by
+rpl.robustness.
 """
 
 from __future__ import annotations
@@ -46,6 +53,7 @@ from rpl.evaluate import (
     validation_seeds,
 )
 from rpl.policies import ObsNormaliser, PPOPolicy
+from rpl.randomise import DomainRandomisationWrapper, RandomisationRanges
 from rpl.seeding import set_global_seeds
 
 
@@ -63,6 +71,7 @@ class PPOConfig:
     test_episodes: int = 100
     runs_dir: str = "runs/ppo"
     results_dir: str = "results/ppo"
+    randomisation: dict[str, list[float]] | None = None  # None means default physics only
 
     def __post_init__(self) -> None:
         if self.total_timesteps <= 0 or self.n_envs <= 0:
@@ -78,6 +87,13 @@ class PPOConfig:
                 f"learning_rate_schedule must be 'constant' or 'linear', "
                 f"got {self.learning_rate_schedule!r}"
             )
+        if self.randomisation is not None:
+            self.ranges()  # fails early on bad keys or ranges
+
+    def ranges(self) -> RandomisationRanges | None:
+        if self.randomisation is None:
+            return None
+        return RandomisationRanges.from_dict(self.randomisation)
 
 
 class LinearSchedule:
@@ -192,7 +208,13 @@ def train_one_seed(env_cfg: EnvConfig, cfg: PPOConfig, seed: int) -> dict[str, f
     # One thread is faster for these tiny networks and makes CPU runs more repeatable.
     torch.set_num_threads(1)
 
-    venv = make_vec_env(lambda: make_env(env_cfg), n_envs=cfg.n_envs, seed=seed)
+    ranges = cfg.ranges()
+
+    def make_train_env() -> gym.Env:
+        env = make_env(env_cfg)
+        return env if ranges is None else DomainRandomisationWrapper(env, ranges)
+
+    venv = make_vec_env(make_train_env, n_envs=cfg.n_envs, seed=seed)
     gamma = float(cfg.hyperparams.get("gamma", 0.99))
     if cfg.normalise_obs or cfg.normalise_reward:
         venv = VecNormalize(
@@ -204,7 +226,8 @@ def train_one_seed(env_cfg: EnvConfig, cfg: PPOConfig, seed: int) -> dict[str, f
         env_cfg, cfg.eval_every_steps, cfg.eval_episodes, res_dir / "learning_curve.csv"
     )
 
-    print(f"seed {seed}: training for {cfg.total_timesteps} steps")
+    physics = "randomised physics" if ranges is not None else "default physics"
+    print(f"seed {seed}: training for {cfg.total_timesteps} steps with {physics}")
     start = time.perf_counter()
     model.learn(total_timesteps=cfg.total_timesteps, callback=callback)
     train_time = time.perf_counter() - start

@@ -1,0 +1,74 @@
+# Robustness test. Every policy plays the same 100 test episodes (seeds
+# 1,000,000 onwards) under each condition below.
+#
+#   python -m rpl.robustness --config configs/robustness.yaml
+#   python -m rpl.summarise_robustness --config configs/robustness.yaml
+#
+# The levels in each family go mild, medium, strong. They were picked with a
+# practice PPO policy on validation seeds, before any of the compared policies
+# were tested, so that the mild level hurts a little and the strong level hurts
+# a lot. The DR ranges in configs/ppo_dr.yaml cover only the mild level. The
+# wider ranges in configs/ppo_dr_wide.yaml also cover medium.
+env:
+  env_id: Reacher-v5
+  max_episode_steps: 50
+  success_threshold_m: 0.02
+
+robustness:
+  episodes: 100
+  results_dir: results/robustness
+  # Families that count towards the robustness score. links_only is left out
+  # on purpose: it is a check that link mass alone barely matters (see below).
+  score_families: [mass, damping, friction, noise]
+
+  conditions:
+    - {name: default, family: default}
+
+    # Heavier arm: link and fingertip mass and inertia, and joint armature.
+    - {name: mass_x1.5, family: mass, shift: {mass_scale: 1.5}}
+    - {name: mass_x2, family: mass, shift: {mass_scale: 2.0}}
+    - {name: mass_x3, family: mass, shift: {mass_scale: 3.0}}
+
+    # More joint damping (default is 1.0 on each joint).
+    - {name: damping_x4, family: damping, shift: {damping_scale: 4.0}}
+    - {name: damping_x8, family: damping, shift: {damping_scale: 8.0}}
+    - {name: damping_x16, family: damping, shift: {damping_scale: 16.0}}
+
+    # Dry joint friction (MuJoCo frictionloss, default 0). The motors can
+    # push up to 200, so these values are small next to full torque but
+    # matter for the small corrections near the target.
+    - {name: friction_4, family: friction, shift: {friction: 4.0}}
+    - {name: friction_8, family: friction, shift: {friction: 8.0}}
+    - {name: friction_12, family: friction, shift: {friction: 12.0}}
+
+    # Gaussian noise on every action (actions are in [-1, 1]).
+    - {name: noise_0.05, family: noise, shift: {action_noise_std: 0.05}}
+    - {name: noise_0.1, family: noise, shift: {action_noise_std: 0.1}}
+    - {name: noise_0.2, family: noise, shift: {action_noise_std: 0.2}}
+
+    # Links 10 times heavier but armature unchanged. Expect almost no effect.
+    - {name: links_only_x10, family: links_only, shift: {link_mass_scale: 10.0}}
+
+  # kind ppo: Stable-Baselines3 run folder (model.zip, obs_norm.npz).
+  # kind mlp: our own PyTorch MLP from BC or DAgger (policy.pt).
+  # A group whose run folders do not exist yet is skipped with a message.
+  policies:
+    - {name: ppo, label: PPO, kind: ppo, run_dir: runs/ppo, seeds: [0, 1, 2, 3, 4]}
+    - {name: ppo_dr, label: PPO + DR, kind: ppo, run_dir: runs/ppo_dr, seeds: [0, 1, 2, 3, 4]}
+    - {name: ppo_dr_wide, label: PPO + wide DR, kind: ppo, run_dir: runs/ppo_dr_wide,
+       seeds: [0, 1, 2, 3, 4]}
+    - {name: bc_100, label: BC 100 demos, kind: mlp, run_dir: runs/bc/n_100, seeds: [0, 1, 2, 3, 4]}
+    - {name: dagger_100, label: DAgger 100 episodes, kind: mlp, run_dir: runs/dagger/b_100,
+       seeds: [0, 1, 2, 3, 4]}
+
+  # One figure per entry. At most three policies per figure so the colours
+  # stay easy to tell apart. The reference is drawn as a grey dashed line.
+  plots:
+    robustness_dr.png:
+      title: PPO with and without domain randomisation (DR)
+      policies: [ppo, ppo_dr, ppo_dr_wide]
+      shade_outside_dr: true
+    robustness_imitation.png:
+      title: BC and DAgger at 5,000 expert labels, under shifted physics
+      policies: [bc_100, dagger_100]
+      reference: {policy: ppo, seed: 3, label: PPO expert (seed 3)}

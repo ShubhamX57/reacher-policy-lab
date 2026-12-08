@@ -13,6 +13,7 @@ from rpl.evaluate import (
     evaluate_policy,
     final_test_seeds,
     load_json,
+    robustness_score,
     run_episode,
     save_json,
     summarise,
@@ -126,3 +127,46 @@ def test_json_round_trip(tmp_path):
     data = {"a": 1, "b": [1.5, 2.5], "c": {"d": "x"}}
     save_json(data, tmp_path / "sub" / "x.json")
     assert load_json(tmp_path / "sub" / "x.json") == data
+
+
+def test_expert_gap_is_zero_against_itself(env):
+    policy = RandomPolicy(seed=0)
+    r = run_episode(env, ZeroPolicy(), seed=TEST_SEED_START, expert=ZeroPolicy())
+    assert r.expert_gap == 0.0
+    r2 = run_episode(env, policy, seed=TEST_SEED_START)
+    assert r2.expert_gap is None
+
+
+def test_expert_gap_known_value_and_expert_never_acts(env):
+    class Ones:
+        def __call__(self, obs):
+            return np.ones(2, dtype=np.float32)
+
+    with_expert = run_episode(env, ZeroPolicy(), seed=TEST_SEED_START, expert=Ones())
+    without = run_episode(env, ZeroPolicy(), seed=TEST_SEED_START)
+    # ||0 - (1, 1)||^2 = 2 at every step
+    assert with_expert.expert_gap == pytest.approx(2.0)
+    # Asking the expert must not change what happens in the episode.
+    assert with_expert.final_distance == without.final_distance
+    assert summarise([with_expert])["expert_gap_mean"] == pytest.approx(2.0)
+    assert "expert_gap_mean" not in summarise([without])
+
+
+def test_robustness_score_values():
+    s = robustness_score(0.9, [0.8, 0.6, 0.1])
+    assert s["default_success"] == pytest.approx(0.9)
+    assert s["robustness_score"] == pytest.approx(0.5)
+    assert s["retained"] == pytest.approx(0.5 / 0.9)
+    assert s["worst_success"] == pytest.approx(0.1)
+
+
+def test_robustness_score_edge_cases():
+    assert math.isnan(robustness_score(0.0, [0.0, 0.0])["retained"])
+    # A policy that gets better under the shift can retain more than 100%.
+    assert robustness_score(0.5, [0.75])["retained"] == pytest.approx(1.5)
+    with pytest.raises(ValueError, match="at least one"):
+        robustness_score(0.9, [])
+    with pytest.raises(ValueError, match="between 0 and 1"):
+        robustness_score(90.0, [0.5])
+    with pytest.raises(ValueError, match="between 0 and 1"):
+        robustness_score(0.9, [-0.1])

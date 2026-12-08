@@ -1,0 +1,60 @@
+{
+  "bc": {
+    "batch_size": 256,
+    "demo_counts": [
+      10,
+      50,
+      200,
+      1000
+    ],
+    "demo_episodes": 1000,
+    "demo_path": "data/demos/train.npz",
+    "demo_seed_start": 10000,
+    "expert_run_dir": "runs/ppo/seed_3",
+    "grad_steps": 20000,
+    "hidden_sizes": [
+      128,
+      128
+    ],
+    "learning_rate": 0.001,
+    "log_every": 1000,
+    "results_dir": "results/bc",
+    "runs_dir": "runs/bc",
+    "seeds": [
+      0,
+      1,
+      2,
+      3,
+      4
+    ],
+    "test_episodes": 100,
+    "val_demo_episodes": 50,
+    "val_demo_path": "data/demos/val.npz",
+    "val_demo_seed_start": 20000,
+    "weight_decay": 0.0
+  },
+  "env": {
+    "env_id": "Reacher-v5",
+    "max_episode_steps": 50,
+    "success_threshold_m": 0.02
+  },
+  "episodes_used": [
+    80,
+    453,
+    508,
+    607,
+    719,
+    875,
+    935,
+    967,
+    972,
+    994
+  ],
+  "n_demos": 10,
+  "seed": 4,
+  "train_time_s": 4.7,
+  "versions": {
+    "python": "3.12.16",
+    "torch": "2.14.1"
+  }
+}

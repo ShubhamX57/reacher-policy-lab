@@ -1,0 +1,14 @@
+{
+  "expert_gap_mean": 0.0005922799137225097,
+  "final_distance_mean": 0.011239766139618019,
+  "final_distance_median": 0.007084119328004271,
+  "final_distance_std": 0.018582940015967518,
+  "n_demo_episodes": 50,
+  "n_episodes": 100,
+  "n_expert_labels": 2500,
+  "return_mean": -3.978995541289821,
+  "smoothness_mean": 0.00020221042446801432,
+  "success_rate": 0.89,
+  "train_action_error": 2.9467701097019017e-06,
+  "val_action_error": 0.0003226814151275903
+}

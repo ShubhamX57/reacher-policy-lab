@@ -1,0 +1,13 @@
+{
+  "budget_episodes": 5,
+  "expert_gap_mean": 0.028849460082270115,
+  "final_distance_mean": 0.13058440441845215,
+  "final_distance_median": 0.13219817860938765,
+  "final_distance_std": 0.05154847532893384,
+  "n_episodes": 100,
+  "n_expert_labels": 250,
+  "return_mean": -8.52282610729194,
+  "smoothness_mean": 0.00024202085914854695,
+  "success_rate": 0.01,
+  "val_action_error": 0.013410680927336216
+}

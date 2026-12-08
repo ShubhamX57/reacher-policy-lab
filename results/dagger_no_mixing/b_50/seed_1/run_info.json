@@ -1,0 +1,123 @@
+{
+  "bc": {
+    "batch_size": 256,
+    "demo_counts": [
+      5,
+      10,
+      20,
+      50,
+      100,
+      200,
+      1000
+    ],
+    "demo_episodes": 1000,
+    "demo_path": "data/demos/train.npz",
+    "demo_seed_start": 10000,
+    "expert_run_dir": "runs/ppo/seed_3",
+    "grad_steps": 20000,
+    "hidden_sizes": [
+      128,
+      128
+    ],
+    "learning_rate": 0.001,
+    "log_every": 1000,
+    "results_dir": "results/bc",
+    "runs_dir": "runs/bc",
+    "seeds": [
+      0,
+      1,
+      2,
+      3,
+      4
+    ],
+    "test_episodes": 100,
+    "val_demo_episodes": 50,
+    "val_demo_path": "data/demos/val.npz",
+    "val_demo_seed_start": 20000,
+    "weight_decay": 0.0
+  },
+  "budget": 50,
+  "dagger": {
+    "bc_config": "configs/bc.yaml",
+    "beta_decay": 0.0,
+    "budgets": [
+      10,
+      50
+    ],
+    "n_rounds": 5,
+    "results_dir": "results/dagger_no_mixing",
+    "rollout_seed_count": 10000,
+    "rollout_seed_start": 30000,
+    "runs_dir": "runs/dagger_no_mixing",
+    "seeds": [
+      0,
+      1,
+      2,
+      3,
+      4
+    ]
+  },
+  "env": {
+    "env_id": "Reacher-v5",
+    "max_episode_steps": 50,
+    "success_threshold_m": 0.02
+  },
+  "episode_seeds": [
+    10034,
+    10143,
+    10248,
+    10311,
+    10468,
+    10507,
+    10749,
+    10820,
+    10944,
+    10946,
+    39538,
+    37870,
+    38868,
+    34774,
+    30948,
+    32511,
+    37621,
+    39922,
+    38145,
+    31758,
+    32398,
+    36606,
+    32592,
+    33774,
+    38170,
+    35482,
+    39671,
+    33764,
+    39748,
+    38530,
+    38637,
+    30899,
+    39075,
+    32649,
+    34953,
+    36485,
+    34417,
+    34844,
+    33552,
+    37579,
+    30830,
+    33665,
+    31065,
+    30621,
+    39213,
+    31752,
+    30727,
+    31801,
+    30218,
+    36785
+  ],
+  "run_time_s": 24.1,
+  "seed": 1,
+  "versions": {
+    "python": "3.12.16",
+    "torch": "2.14.1"
+  }
+}

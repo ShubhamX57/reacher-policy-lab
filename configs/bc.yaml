@@ -1,0 +1,25 @@
+# Behaviour cloning from the PPO expert. Every run is set by this file plus the seed.
+env:
+  env_id: Reacher-v5
+  max_episode_steps: 50
+  success_threshold_m: 0.02
+
+bc:
+  expert_run_dir: runs/ppo/seed_3   # picked on validation results, see README
+  demo_episodes: 1000               # recorded once, BC runs pick subsets from these
+  demo_seed_start: 10000            # demo episode i uses reset seed 10000 + i
+  demo_path: data/demos/train.npz
+  val_demo_episodes: 50             # only for measuring copy error on expert states
+  val_demo_seed_start: 20000
+  val_demo_path: data/demos/val.npz
+  demo_counts: [5, 10, 20, 50, 100, 200, 1000]  # one episode = 50 expert labels
+  seeds: [0, 1, 2, 3, 4]            # seed picks the demo subset and the network init
+  hidden_sizes: [128, 128]
+  learning_rate: 0.001
+  weight_decay: 0.0
+  batch_size: 256
+  grad_steps: 20000                 # same for every demo count
+  log_every: 1000
+  test_episodes: 100
+  runs_dir: runs/bc
+  results_dir: results/bc

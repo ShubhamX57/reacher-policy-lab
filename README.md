@@ -6,8 +6,8 @@ I'm using the simulated 2-joint MuJoCo arm `Reacher-v5` from Gymnasium to compar
 three ways of getting a policy: reinforcement learning (PPO), behaviour cloning, and
 DAgger. Then I check how each one copes when the physics changes.
 
-> Work in progress. Done so far: environment, success definition, shared evaluation and the
-> PPO expert. Every number below comes from a run I actually did.
+> All experiments are done, and every number below comes from a run I actually did. What is
+> left is a final tidy-up of this page.
 
 ## Task and success definition
 
@@ -47,6 +47,91 @@ Each seed trains for 2,949,120 environment steps (about 3M), with the learning r
 linearly to 0. Trained models go to `runs/` (not in git).
 Scores, learning curves and run details go to `results/ppo/`.
 
+### Behaviour cloning
+
+```bash
+python -m rpl.collect_demos --config configs/bc.yaml   # 1000 + 50 expert episodes into data/
+python -m rpl.bc --config configs/bc.yaml              # 4 demo counts x 5 seeds
+python -m rpl.summarise_bc --results-dir results/bc    # table + plot
+```
+
+BC is written from scratch in `src/rpl/bc.py`: an MLP (2 hidden layers of 128, tanh output)
+trained with squared error on the expert's actions. Each seed picks its own random subset
+of the 1000 recorded demo episodes. Every run gets the same 20,000 gradient steps, so
+larger datasets don't also get more compute. Input scaling is fitted on the chosen demos
+only.
+
+### DAgger
+
+```bash
+python -m rpl.dagger --config configs/dagger.yaml               # 5 budgets x 5 seeds
+python -m rpl.dagger --config configs/dagger_no_mixing.yaml     # ablation: no expert mixing
+python -m rpl.summarise_dagger                                  # compare with BC
+python -m rpl.summarise_dagger --dagger-results results/dagger_no_mixing
+```
+
+DAgger is written from scratch in `src/rpl/dagger.py` and reuses the BC network and
+training code. Round 0 trains BC on a fifth of the label budget. In each of the next 4
+rounds the current policy plays a fifth of the budget in episodes, the expert labels
+every state it visits, and the policy is retrained from scratch on all labels so far.
+As in the original paper, the policy that plays in round r is a mix: the expert acts
+with probability 0.5^r and the learner otherwise. This setting was not tuned.
+
+**Fair comparison with BC.** A DAgger budget of B episodes means B x 50 expert labels,
+the same as BC with B demo episodes. Both use the same network, gradient steps, expert
+and test episodes. Two real differences: DAgger trains 5 times per run, and it needs to
+run the learner in the environment and query the expert while it does, which BC does not.
+
+### Robustness and domain randomisation
+
+```bash
+python -m rpl.train_ppo --config configs/ppo_dr.yaml        # PPO + DR, 5 seeds
+python -m rpl.train_ppo --config configs/ppo_dr_wide.yaml   # optional ablation, wider ranges
+python -m rpl.robustness --config configs/robustness.yaml   # every policy, every condition
+python -m rpl.summarise_robustness --dr-config configs/ppo_dr.yaml
+```
+
+`src/rpl/randomise.py` changes the simulator's physics without touching Gymnasium's code.
+It edits the MuJoCo model in place and always starts from the default values, so shifts
+never stack up. Four kinds of shift are tested, each at a mild, medium and strong level:
+
+| Shift | What changes | Mild | Medium | Strong |
+|---|---|---|---|---|
+| Heavier arm | mass and inertia of both links and the fingertip, and the joint armature | x1.5 | x2 | x3 |
+| More damping | viscous damping of both joints (default 1.0) | x4 | x8 | x16 |
+| Joint friction | dry friction (MuJoCo `frictionloss`, default 0) | 4 | 8 | 12 |
+| Action noise | Gaussian noise added to every action, then clipped to [-1, 1] | 0.05 | 0.1 | 0.2 |
+
+Why the armature is in "heavier arm": in Reacher's model the joint armature (the motor's
+own rotor inertia) is 1.0, while the links' inertia is around 0.00004. Scaling only the
+link masses would change almost nothing. There is a check condition that does exactly
+that, 10 times heavier links with the armature left alone, and it is not counted in the
+score.
+
+The levels were picked before any of the compared policies were tested, using a practice
+PPO policy and validation seeds. The aim was that mild hurts a little and strong hurts a
+lot. Every policy then plays the same 100 test episodes under every condition. Action
+noise is seeded from the episode seed, so all policies meet the same noise.
+
+**Domain randomisation (DR).** PPO + DR uses exactly the PPO settings, but each training
+episode gets new physics drawn uniformly from these ranges: mass x0.7 to x1.5, damping
+x0.5 to x4, friction 0 to 4, action noise 0 to 0.05. The policy is not told which physics
+it got. The ranges cover the mild level only, so medium and strong show what happens beyond
+the training ranges. Validation and test episodes during training use the default physics,
+so its learning curve and test score mean the same as for plain PPO.
+
+I first tried wider ranges that also covered the medium level (`configs/ppo_dr_wide.yaml`).
+On a practice run, judged on validation seeds, training was much slower and the policy did
+badly even with default physics, so I narrowed the ranges before the real runs. The wide
+config is kept as an ablation, and the full 5-seed run in the results confirms the problem.
+
+**BC and DAgger under shift.** The robustness test also covers BC with 100 demos and DAgger
+with a budget of 100 episodes (5,000 expert labels each). At that budget both came close to
+the expert on default physics (96.8% and 97.4%, expert 99%), so any difference under shift
+is not just a difference in skill.
+Both were trained only on default physics. The question is whether DAgger, which has seen
+the learner's own mistakes and the expert's corrections, holds up better than BC.
+
 ## How evaluation works
 
 All policies are scored by `src/rpl/evaluate.py` with the same metrics:
@@ -55,10 +140,19 @@ All policies are scored by `src/rpl/evaluate.py` with the same metrics:
 - **final distance**: fingertip to target distance at the last step
 - **return**: sum of the environment reward
 - **smoothness**: mean squared change between consecutive actions (lower is smoother)
+- **expert gap** (imitation only): mean of ||a - a\*||^2 over the states the policy visits
+  itself, where a\* is what the expert would have done there. The expert is only asked,
+  it never acts. Comparing this with the error on the expert's own states shows
+  distribution shift.
+- **robustness score**: mean success rate over the 12 shifted conditions (4 shifts x 3
+  levels). I also report the share of default-physics success that is kept, and the
+  worst condition. The score is the plain mean and not that share, because a policy that
+  is bad everywhere would keep a large share of very little.
 
 The test episodes use their own seed range (1,000,000 onwards). Learning curves use a
 different range (500,000 onwards), so the test episodes are never seen while training or
-choosing settings. Spread across training seeds is the sample standard deviation.
+choosing settings. Expert demos use seeds 10,000 to 10,999 (training) and 20,000 to 20,049
+(held out). Spread across training seeds is the sample standard deviation.
 
 ## Layout
 
@@ -108,6 +202,190 @@ steps with the learning rate falling linearly to 0. That decision was based on t
 validation curve. The pilot's test number was printed too, but it wasn't used to pick
 anything. All results above are from the new settings.
 
+### Behaviour cloning (5 seeds per demo count, 100 test episodes each)
+
+| Demo episodes | Expert labels | Test success | Final distance (cm) | Error on expert's states | Error on BC's own states | Ratio |
+| --- | --- | --- | --- | --- | --- | --- |
+| 5 | 250 | 11.4% ± 2.7 | 10.83 ± 0.94 | 7.23e-3 | 1.51e-2 | 2.1x |
+| 10 | 500 | 31.8% ± 4.9 | 6.34 ± 1.49 | 3.35e-3 | 7.15e-3 | 2.1x |
+| 20 | 1,000 | 67.2% ± 5.6 | 2.03 ± 0.38 | 6.72e-4 | 1.79e-3 | 2.7x |
+| 50 | 2,500 | 92.4% ± 2.2 | 0.95 ± 0.10 | 2.11e-4 | 3.72e-4 | 1.8x |
+| 100 | 5,000 | 96.8% ± 1.8 | 0.67 ± 0.04 | 6.09e-5 | 1.13e-4 | 1.9x |
+| 200 | 10,000 | 98.4% ± 0.5 | 0.56 ± 0.05 | 1.55e-5 | 2.55e-5 | 1.6x |
+| 1000 | 50,000 | 99.0% ± 0.0 | 0.53 ± 0.02 | 7.14e-6 | 8.51e-6 | 1.2x |
+| PPO expert | | 99% | 0.51 | | | |
+
+Errors are the mean of ||a - a\*||^2, averaged over the 5 seeds. "Expert's states" are
+50 held-out demo episodes. "BC's own states" are the states BC reached itself in the test
+episodes, labelled by asking the expert. The demos came from the seed 3 expert, which
+scored 97.6% on the 1000 training demo episodes and 100% on the 50 held-out ones.
+
+![BC against number of demos](results/bc/bc_vs_demos.png)
+
+**What this shows.** On this task BC needs surprisingly little data. With 50 demo
+episodes it already gets 92% success, and with 200 or more it matches the expert. The
+weak point is the small-data end: with 10 demos it only reaches 32%, ends 6.3 cm from the
+target on average, and the seeds range from 24% to 37%.
+
+Distribution shift is there, but it is small. With 5 to 100 demos, BC's error on the
+states it visits itself is about 1.8 to 2.7 times its error on the expert's states (up to
+3.5x for single seeds). That gap shrinks to 1.2x with 1000 demos, because the demos then cover almost
+every state BC is likely to reach. Two likely reasons the effect is mild here: episodes
+are only 50 steps, so errors have little time to build up, and the expert is
+deterministic and smooth, which makes it easy to fit.
+
+### DAgger vs BC at equal expert-label budgets (5 seeds each, 100 test episodes)
+
+| Expert labels | BC success | DAgger success | DAgger minus BC | BC error on own states | DAgger error on own states |
+| --- | --- | --- | --- | --- | --- |
+| 250 | 11.4% ± 2.7 | 1.4% ± 0.9 | -10.0 | 1.51e-2 | 2.96e-2 |
+| 500 | 31.8% ± 4.9 | 13.8% ± 11.0 | -18.0 | 7.15e-3 | 9.60e-3 |
+| 1,000 | 67.2% ± 5.6 | 52.8% ± 6.1 | -14.4 | 1.79e-3 | 2.67e-3 |
+| 2,500 | 92.4% ± 2.2 | 88.4% ± 6.9 | -4.0 | 3.72e-4 | 2.69e-4 |
+| 5,000 | 96.8% ± 1.8 | 97.4% ± 0.5 | +0.6 | 1.13e-4 | 6.83e-5 |
+
+Without the expert mixing (ablation, same seeds): 3.8% ± 2.9 at 500 labels and
+86.4% ± 5.5 at 2,500 labels.
+
+![DAgger vs BC](results/dagger/dagger_vs_bc.png)
+
+**What this shows.** On this task DAgger did not beat BC at the same number of expert
+labels. Up to 1,000 labels BC is clearly better: the gaps of 10 to 18 points are 3 to 8
+times their standard errors. At 2,500 and 5,000 labels the two are level within noise.
+
+What DAgger does do, once its policy is reasonable, is the thing it is designed for: at
+2,500 and 5,000 labels its error on the states it visits itself is 28% and 40% lower than
+BC's. At 5,000 labels its seeds were also closer together (97 to 98%, against 94 to 98%
+for BC), though at 2,500 labels it was the other way round. At small budgets it does
+worse on both counts.
+
+A cleaner way to see distribution shift is to divide each policy's error on its own states
+by its error on the 50 held-out expert demos. A ratio of 1 means the policy is as accurate
+on the states it actually visits as on the expert's states.
+
+| Expert labels | 250 | 500 | 1,000 | 2,500 | 5,000 |
+| --- | --- | --- | --- | --- | --- |
+| BC, own states / expert states | 2.09x | 2.13x | 2.66x | 1.76x | 1.86x |
+| DAgger, own states / expert states | 1.19x | 1.56x | 1.95x | 1.20x | 0.92x |
+
+DAgger's ratio is lower at every budget, even where its success rate is lower. So DAgger
+does close the gap between the expert's states and its own, which is what it is built to
+do. At small budgets that is not enough, because its error is higher than BC's on both
+kinds of state to begin with.
+
+Why I think DAgger loses at small budgets here:
+
+1. DAgger spends only a fifth of its budget on clean expert episodes. With 250 to 1,000
+   labels its first policy is trained on 1 to 4 episodes and is poor. Its rollouts rarely
+   reach the target (0% in every round at 250 labels), so most of the expert labels it
+   collects describe an arm swinging far from the target. Success only depends on
+   ending close to it, so those labels help little.
+2. BC's distribution shift on this task is mild (about 2x, see above), so there is not
+   much for DAgger to fix. Episodes are 50 steps and the expert is smooth.
+3. The expert mixing matters a lot when the learner is weak. Without it DAgger got 3.8%
+   at 500 labels instead of 13.8%.
+
+DAgger also costs more: 5 trainings per run (about 25 s against 5 s for BC on my laptop),
+and it needs the expert available to answer questions while the learner runs.
+
+### Robustness under shifted physics (5 seeds per policy, 100 test episodes per condition)
+
+Every policy played the same 100 test episodes under every condition. The default-physics
+numbers match the earlier sections exactly, as they should.
+
+PPO + DR on default physics: 84.4% ± 4.3 test success (seeds: 88, 81, 79, 85, 89%) and
+1.19 cm mean final distance, against 96.6% ± 3.4 and 0.66 cm for plain PPO. PPO + wide DR
+reached only 42.8% ± 12.3 (seeds: 59, 32, 29, 46, 48%). Each DR seed took about 8 minutes
+to train, against 7 for plain PPO.
+
+| Policy | Default physics | Robustness score | Mild levels | Medium and strong levels | Worst condition |
+| --- | --- | --- | --- | --- | --- |
+| PPO | 96.6% ± 3.4 | 56.9% ± 5.7 | 89.6% ± 6.7 | 40.5% ± 5.8 | 13.0% |
+| PPO + DR | 84.4% ± 4.3 | 58.6% ± 4.5 | 83.8% ± 4.3 | 46.1% ± 5.2 | 14.8% |
+| PPO + wide DR | 42.8% ± 12.3 | 31.1% ± 5.6 | 48.7% ± 7.9 | 22.3% ± 4.7 | 4.0% |
+| BC, 100 demos | 96.8% ± 1.8 | 42.6% ± 2.0 | 79.3% ± 2.9 | 24.2% ± 1.9 | 2.4% |
+| DAgger, 100 episodes | 97.4% ± 0.5 | 51.5% ± 1.2 | 87.0% ± 3.4 | 33.8% ± 1.0 | 7.0% |
+
+The mild levels are the ones inside the PPO + DR training ranges. "Worst condition" is the
+mean over seeds of each seed's lowest success rate.
+
+Success rate (%) in each condition, mean ± std over 5 seeds:
+
+| Shift | PPO | PPO + DR | PPO + wide DR | BC | DAgger |
+| --- | --- | --- | --- | --- | --- |
+| none (default physics) | 96.6 ± 3.4 | 84.4 ± 4.3 | 42.8 ± 12.3 | 96.8 ± 1.8 | 97.4 ± 0.5 |
+| heavier arm x1.5 (mild) | 82.6 ± 9.5 | 70.4 ± 8.3 | 34.0 ± 8.9 | 84.0 ± 1.4 | 84.8 ± 2.5 |
+| heavier arm x2 (medium) | 53.6 ± 10.5 | 47.6 ± 8.8 | 22.8 ± 9.5 | 61.4 ± 2.1 | 64.6 ± 0.9 |
+| heavier arm x3 (strong) | 18.4 ± 3.3 | 17.0 ± 6.0 | 4.4 ± 1.9 | 15.2 ± 2.9 | 18.6 ± 2.3 |
+| damping x4 (mild) | 92.8 ± 3.7 | 95.2 ± 2.8 | 68.6 ± 7.7 | 73.8 ± 4.9 | 84.6 ± 3.6 |
+| damping x8 (medium) | 61.6 ± 10.8 | 76.2 ± 3.6 | 44.8 ± 5.8 | 28.0 ± 8.2 | 47.8 ± 0.8 |
+| damping x16 (strong) | 14.0 ± 4.1 | 25.0 ± 5.0 | 17.6 ± 3.0 | 5.0 ± 1.4 | 7.4 ± 2.5 |
+| friction 4 (mild) | 94.4 ± 5.9 | 91.6 ± 5.1 | 56.0 ± 10.2 | 85.2 ± 0.4 | 91.4 ± 5.9 |
+| friction 8 (medium) | 69.4 ± 7.2 | 78.4 ± 8.4 | 36.0 ± 11.2 | 34.0 ± 7.3 | 53.4 ± 4.6 |
+| friction 12 (strong) | 27.8 ± 12.2 | 53.0 ± 9.2 | 20.6 ± 9.6 | 2.8 ± 3.0 | 12.6 ± 3.9 |
+| action noise 0.05 (mild) | 88.8 ± 9.1 | 77.8 ± 6.3 | 36.2 ± 9.0 | 74.0 ± 6.4 | 87.0 ± 2.5 |
+| action noise 0.1 (medium) | 61.2 ± 8.5 | 54.6 ± 7.8 | 24.6 ± 4.8 | 36.0 ± 2.2 | 48.6 ± 4.4 |
+| action noise 0.2 (strong) | 18.0 ± 5.3 | 16.8 ± 4.4 | 8.0 ± 2.2 | 11.6 ± 1.8 | 17.2 ± 1.5 |
+| links only x10 (check, not scored) | 96.6 ± 3.4 | 84.4 ± 4.3 | 43.0 ± 12.7 | 96.8 ± 1.8 | 97.4 ± 0.5 |
+
+![PPO with and without DR](results/robustness/robustness_dr.png)
+
+![BC and DAgger under shifted physics](results/robustness/robustness_imitation.png)
+
+**Domain randomisation traded one thing for another.** PPO + DR's robustness score (58.6%)
+is level with plain PPO's (56.9%) within noise.
+
+- **Where DR helped:** more damping and more friction, mostly beyond the ranges it was
+  trained on. With friction 12 (three times the most it saw in training) success went from
+  27.8% to 53.0%. With damping x8 and x16 it was 15 and 11 points better. These gaps are
+  about 3 to 4 times their standard errors.
+- **What DR cost:** 12 points on default physics, the condition that matters most if the
+  simulator is right.
+- **Where DR made no difference:** a heavier arm and action noise. DR was worse at the mild
+  levels of both, even though they were inside its training ranges, but it lost about the
+  same amount as plain PPO did. Both drop 14 points from default to a 1.5 times heavier
+  arm. So DR did not make the policy less sensitive to these shifts. It only started lower.
+
+My guess at why, which I have not tested: damping and friction both resist motion, so a
+policy that has met them in training learns to push harder, and that carries over to bigger
+values. A heavier arm needs a different correction (more torque early, braking earlier),
+and noise cannot be predicted from a single observation, so randomising them gives the
+policy nothing it can use.
+
+**Too much randomisation broke training.** With the wide ranges PPO reached only 42.8% on
+default physics, with a big spread between seeds (29% to 59%), and a robustness score of
+31.1%, about half of plain PPO's. It beat plain PPO in just one condition, damping x16
+(17.6% against 14.0%, within noise). Its validation curves stayed low and noisy for the
+whole run, so this is a training failure, not a policy that is robust but slow. I did not
+dig into the cause. Two likely factors are that many sampled episodes are much harder (for
+example friction 8, damping x8 and noise 0.1 all at once), which makes the learning signal
+noisier, and that the policy cannot tell which physics it is in.
+
+**DAgger is clearly more robust than BC at the same budget.** At 5,000 expert labels the two
+are level on default physics (97.4% and 96.8%). Under shift, DAgger scores 51.5% ± 1.2
+against 42.6% ± 2.0 for BC, about 8 standard errors apart, and its mean success is higher in
+all 12 shifted conditions. The gaps are largest at the medium levels of damping, friction
+and noise (13 to 20 points) and small for a heavier arm (1 to 3 points).
+
+This fits the Stage 4 finding that DAgger's error on its own states is much closer to its
+error on the expert's states. Shifted physics pushes the arm off the path the expert would
+take. DAgger was trained on states off that path, each labelled with the expert's
+correction, and BC was not. This was the hypothesis I set out to test, and it held. It is
+the main result in DAgger's favour in this project: on default physics it does not beat BC,
+but it holds up better when the physics changes.
+
+**The copies are less robust than the expert they copy.** The expert (PPO seed 3, a single
+run) scores 61.2% under shift, with 99% on default physics. BC and DAgger match it on
+default physics but score 42.6% and 51.5% under shift. Matching an expert on the training
+conditions does not mean matching its robustness.
+
+**The "share kept" view is misleading.** It would rank PPO + wide DR highest (75% of its
+default success kept, against 59% for plain PPO), simply because it starts so low. That is
+why the robustness score is the plain mean over shifted conditions.
+
+**The armature check works.** Links 10 times heavier, with the armature left alone, give
+the default-physics result for every policy, to within one episode out of 500.
+
 ## Limitations and failure cases
 
 This section grows with each stage. So far:
@@ -119,5 +397,29 @@ This section grows with each stage. So far:
   even with the decaying learning rate.
 - Same config and seed give the same network on the same machine (there is a test for
   this). Training on a different CPU or library build may give slightly different numbers.
+- BC with 10 demo episodes is the clearest failure so far: 32% success and large spread
+  between seeds. Compounding error is real but mild on this short, easy task, so this
+  project is not a strong demonstration of BC breaking down. It shows where it starts to.
+- DAgger's result depends on design choices I did not tune: 5 rounds, an equal split of
+  the budget across rounds, and mixing with probability 0.5^r. A different split, for
+  example more expert demos in round 0, might change the small-budget result. I did not
+  try other settings after seeing the test scores, to avoid tuning on the test set.
+- With 5 seeds, differences of a few points (DAgger vs BC at 2,500 and 5,000 labels) are
+  not meaningful.
+- The shift levels and the DR ranges were chosen with practice runs on validation seeds.
+  Other levels or ranges would give other numbers, and the DR ranges were narrowed once
+  after a practice run, which is a small amount of tuning.
+- The robustness test changes one thing at a time. Real differences between a simulator
+  and a real arm come all at once, and include things not modelled here, such as sensor
+  noise, delays and backlash.
+- PPO + DR used the same 3M steps as plain PPO. Its validation curves were still noisy and
+  some were still rising at the end (seed 1 went from 52% to 84% over the last 900k steps),
+  so longer training might close some of the 12-point gap on default physics. I did not
+  try it.
+- BC and DAgger were tested under shift at one budget only (5,000 labels), and the expert's
+  own robustness score comes from a single seed.
+- The DR policy only sees the current observation, with no memory of earlier steps, so it
+  cannot really tell which physics it is in. It has to learn one behaviour that works well
+  enough across all of them, reacting only to how the arm is moving right now.
 - This is a simulated arm with perfect, noise-free observations. Nothing here has been run
   on real hardware.

@@ -1,0 +1,12 @@
+# Ablation: DAgger without expert mixing (beta = 0). Everything else is the same as
+# configs/dagger.yaml, including the BC settings it reads.
+dagger:
+  bc_config: configs/bc.yaml
+  budgets: [10, 50]            # a smaller run, only to show what the mixing changes
+  n_rounds: 5                  # round 0 = BC on budget/5 demos, then 4 rounds of budget/5 rollouts
+  beta_decay: 0.0              # no mixing: the learner always drives from round 1
+  rollout_seed_start: 30000    # learner rollouts use reset seeds from 30000 to 39999
+  rollout_seed_count: 10000
+  seeds: [0, 1, 2, 3, 4]
+  runs_dir: runs/dagger_no_mixing
+  results_dir: results/dagger_no_mixing
