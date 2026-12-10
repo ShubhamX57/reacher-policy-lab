@@ -6,8 +6,20 @@ I'm using the simulated 2-joint MuJoCo arm `Reacher-v5` from Gymnasium to compar
 three ways of getting a policy: reinforcement learning (PPO), behaviour cloning, and
 DAgger. Then I check how each one copes when the physics changes.
 
-> All experiments are done, and every number below comes from a run I actually did. What is
-> left is a final tidy-up of this page.
+Every number on this page comes from a run I actually did, with 5 training seeds per
+method and the same 100 test episodes for every policy. It is all in simulation.
+
+## Results at a glance
+
+- **PPO expert:** 96.6% ± 3.4 test success, 0.66 cm mean final distance.
+- **Behaviour cloning** needs about 50 demo episodes to pass 90% (92.4%). With 10 it gets
+  31.8%.
+- **DAgger vs BC at the same number of expert labels:** BC is better up to 1,000 labels and
+  they are level at 2,500 and 5,000. But under shifted physics at 5,000 labels, DAgger is
+  clearly more robust: 51.5% against 42.6% mean success over 12 shifted conditions.
+- **Domain randomisation** made PPO much better under extra damping and friction (friction
+  12: 53.0% against 27.8%) but cost 12 points on default physics, so overall robustness was
+  level (58.6% against 56.9%). Too-wide ranges broke training (42.8% on default physics).
 
 ## Task and success definition
 
