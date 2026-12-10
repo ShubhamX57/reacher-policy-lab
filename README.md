@@ -145,6 +145,25 @@ is not just a difference in skill.
 Both were trained only on default physics. The question is whether DAgger, which has seen
 the learner's own mistakes and the expert's corrections, holds up better than BC.
 
+### Benchmark
+
+```bash
+python -m rpl.benchmark              # speed of the simulator, the policies and evaluation
+python -m rpl.benchmark --profile    # also writes a cProfile report of one PPO evaluation
+```
+
+This times three things and writes them to `results/benchmark/benchmark.json`:
+
+- env steps per second with random actions, for the plain env, the shift wrapper with
+  action noise on, and the domain randomisation wrapper. This shows what the wrappers cost.
+- microseconds for one action from the zero policy, the PPO expert (`runs/ppo/seed_3`) and
+  an MLP from BC (`runs/bc/n_100/seed_0`). Reacher runs at 50 Hz, so a controller has 20 ms
+  per step.
+- seconds to play the 100 test episodes with each policy.
+
+Each number is the median of 3 repeats, with torch on one thread as in training. The
+numbers depend on the machine, so the file also records the platform and library versions.
+
 ## How evaluation works
 
 All policies are scored by `src/rpl/evaluate.py` with the same metrics:
