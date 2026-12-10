@@ -7,6 +7,7 @@ array of shape (2,) inside [-1, 1].
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -17,6 +18,8 @@ from stable_baselines3 import PPO
 from stable_baselines3.common.distributions import DiagGaussianDistribution
 from stable_baselines3.common.policies import ActorCriticPolicy
 from stable_baselines3.common.preprocessing import preprocess_obs
+
+from rpl.history import ObsHistory
 
 # Saved PPO models carry their learning rate and clip range schedules as pickled
 # functions. Evaluation never uses them, and a pickled function saved with one
@@ -105,19 +108,61 @@ class PPOPolicy:
     model.predict(obs, deterministic=True), but predict also puts every layer into
     eval mode and checks its input on every call. The benchmark showed that this
     extra work took most of the time per action. Pass direct=False to use predict.
+
+    With history > 0 the network was trained on the last `history` frames of
+    observations and actions (see rpl.history). The policy then keeps those
+    frames itself, so it is still called with one plain observation at a time.
+    It must be told when a new episode starts, with reset(). run_episode in
+    rpl.evaluate does that.
     """
 
-    def __init__(self, model: PPO, normaliser: ObsNormaliser | None, direct: bool = True) -> None:
+    def __init__(
+        self,
+        model: PPO,
+        normaliser: ObsNormaliser | None,
+        direct: bool = True,
+        history: int = 0,
+    ) -> None:
         self.model = model
         self.normaliser = normaliser
         self.direct = direct and can_call_actor_directly(model)
+        self.history: ObsHistory | None = None
+        self.last_action: np.ndarray | None = None
+        if history > 0:
+            obs_shape = model.observation_space.shape
+            act_shape = model.action_space.shape
+            assert obs_shape is not None and act_shape is not None
+            frame_size, rest = divmod(obs_shape[0], history)
+            if rest or frame_size <= act_shape[0]:
+                raise ValueError(
+                    f"the model sees {obs_shape[0]} numbers, which does not fit "
+                    f"{history} history frames"
+                )
+            self.history = ObsHistory(history, frame_size - act_shape[0], act_shape[0])
+
+    @property
+    def history_length(self) -> int:
+        return 0 if self.history is None else self.history.length
+
+    def reset(self) -> None:
+        """Forget the last episode. Only matters with observation history."""
+        self.last_action = None
 
     def __call__(self, obs: np.ndarray) -> np.ndarray:
+        if self.history is not None:
+            if self.last_action is None:
+                obs = self.history.reset(obs)
+            else:
+                obs = self.history.push(self.last_action, obs)
         x = self.normaliser(obs) if self.normaliser is not None else obs
         if self.direct:
-            return self.actor_mean(x)
-        action, _ = self.model.predict(x, deterministic=True)
-        return np.asarray(action, dtype=np.float32)
+            action = self.actor_mean(x)
+        else:
+            raw, _ = self.model.predict(x, deterministic=True)
+            action = np.asarray(raw, dtype=np.float32)
+        if self.history is not None:
+            self.last_action = action
+        return action
 
     def actor_mean(self, x: np.ndarray) -> np.ndarray:
         net = self.model.policy
@@ -134,10 +179,37 @@ class PPOPolicy:
         return np.clip(mean.numpy()[0], space.low, space.high).astype(np.float32)
 
 
+POLICY_INFO = "policy_info.json"
+
+
+def save_policy_info(run_dir: str | Path, obs_history: int) -> None:
+    """What a PPO run folder needs besides model.zip to be loaded the right way."""
+    path = Path(run_dir) / POLICY_INFO
+    path.write_text(json.dumps({"obs_history": obs_history}, indent=2) + "\n", encoding="utf-8")
+
+
 def load_ppo_policy(run_dir: str | Path, direct: bool = True) -> PPOPolicy:
-    """Load model.zip and, if present, obs_norm.npz from a training run folder."""
+    """Load model.zip and, if present, obs_norm.npz and policy_info.json from a run folder.
+
+    Runs trained before policy_info.json existed have no observation history.
+    """
     run_dir = Path(run_dir)
     model = PPO.load(run_dir / "model.zip", device="cpu", custom_objects=EVAL_ONLY_OBJECTS)
     norm_path = run_dir / "obs_norm.npz"
     normaliser = ObsNormaliser.load(norm_path) if norm_path.exists() else None
-    return PPOPolicy(model, normaliser, direct=direct)
+    info_path = run_dir / POLICY_INFO
+    info = json.loads(info_path.read_text(encoding="utf-8")) if info_path.exists() else {}
+    history = int(info.get("obs_history", 0))
+    return PPOPolicy(model, normaliser, direct=direct, history=history)
+
+
+def load_expert_policy(run_dir: str | Path) -> PPOPolicy:
+    """Load the PPO expert that labels states for BC and DAgger.
+
+    The expert is asked about single states, often out of order, so it must
+    not depend on what came before.
+    """
+    expert = load_ppo_policy(run_dir)
+    if expert.history is not None:
+        raise ValueError(f"the expert in {run_dir} uses observation history, use one without")
+    return expert

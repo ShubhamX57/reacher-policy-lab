@@ -78,6 +78,7 @@ def test_repo_robustness_config_loads():
         "ppo",
         "ppo_dr",
         "ppo_dr_wide",
+        "ppo_dr_hist",
         "bc_100",
         "dagger_100",
     ]

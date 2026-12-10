@@ -107,6 +107,7 @@ def test_tiny_training_run_writes_everything(tmp_path):
     res_dir = tmp_path / "results" / "seed_0"
     assert (run_dir / "model.zip").exists()
     assert (run_dir / "obs_norm.npz").exists()
+    assert json.loads((run_dir / "policy_info.json").read_text()) == {"obs_history": 0}
 
     with (res_dir / "learning_curve.csv").open() as f:
         rows = list(csv.DictReader(f))

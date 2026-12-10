@@ -343,20 +343,20 @@ def print_tables(
 
     policies = [n for n in scores]
     print("\nMean success % by family (scored families marked *)")
-    print("family           | " + " | ".join(f"{scores[n]['label']:>16}" for n in policies))
+    print("family           | " + " | ".join(f"{scores[n]['label']:>18}" for n in policies))
     for family in cfg.families():
         mark = "*" if family in cfg.score_families else " "
-        cells = [_pct(scores[n][f"family_{family}"]).rjust(16) for n in policies]
+        cells = [_pct(scores[n][f"family_{family}"]).rjust(18) for n in policies]
         print(f"{family + mark:<16} | " + " | ".join(cells))
 
     print("\nSuccess % by condition (mean +/- std over seeds)")
-    print("condition        | " + " | ".join(f"{scores[n]['label']:>16}" for n in policies))
+    print("condition        | " + " | ".join(f"{scores[n]['label']:>18}" for n in policies))
     by_key = {(r["policy"], r["condition"]): r for r in rows}
     for cond in cfg.conditions:
         cells = []
         for n in policies:
             r = by_key[(n, cond.name)]
-            cells.append(_pct({"mean": r["success_mean"], "std": r["success_std"]}).rjust(16))
+            cells.append(_pct({"mean": r["success_mean"], "std": r["success_std"]}).rjust(18))
         print(f"{cond.name:<16} | " + " | ".join(cells))
 
 

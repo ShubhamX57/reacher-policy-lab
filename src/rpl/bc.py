@@ -272,7 +272,7 @@ def run_one(
 
 
 def main() -> None:
-    from rpl.policies import load_ppo_policy
+    from rpl.policies import load_expert_policy
 
     parser = argparse.ArgumentParser(description="Train BC for each demo count and seed.")
     parser.add_argument("--config", default="configs/bc.yaml")
@@ -288,7 +288,7 @@ def main() -> None:
             f"{cfg.demo_path} has {pool.n_episodes} episodes, need {max(cfg.demo_counts)}. "
             "Run python -m rpl.collect_demos first."
         )
-    expert = load_ppo_policy(cfg.expert_run_dir)
+    expert = load_expert_policy(cfg.expert_run_dir)
 
     for n in args.counts or cfg.demo_counts:
         print(f"BC with {n} demo episodes")

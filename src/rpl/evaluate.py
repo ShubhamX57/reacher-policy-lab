@@ -93,7 +93,14 @@ def run_episode(
 
     If `expert` is given, it is asked for its action at every state the policy
     visits, and the squared difference is averaged into expert_gap.
+
+    A policy with a reset() method (one that remembers earlier steps) is reset
+    before the episode starts.
     """
+    for p in (policy, expert):
+        reset = getattr(p, "reset", None)
+        if callable(reset):
+            reset()
     obs, _ = env.reset(seed=seed)
     actions: list[np.ndarray] = []
     gaps: list[float] = []
@@ -242,7 +249,7 @@ def evaluate_and_save(
 
 def main() -> None:
     from rpl.bc import BCPolicy
-    from rpl.policies import RandomPolicy, ZeroPolicy, load_ppo_policy
+    from rpl.policies import RandomPolicy, ZeroPolicy, load_expert_policy, load_ppo_policy
 
     parser = argparse.ArgumentParser(description="Score a policy on the fixed test seeds.")
     parser.add_argument("--policy", choices=["ppo", "bc", "zero", "random"], required=True)
@@ -269,7 +276,7 @@ def main() -> None:
     else:
         policy = RandomPolicy(seed=0)
 
-    expert = load_ppo_policy(args.expert_run_dir) if args.expert_run_dir else None
+    expert = load_expert_policy(args.expert_run_dir) if args.expert_run_dir else None
     summary = evaluate_and_save(policy, env_cfg, args.episodes, args.out, expert=expert)
     print(json.dumps(summary, indent=2))
 

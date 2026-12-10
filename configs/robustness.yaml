@@ -73,6 +73,8 @@ robustness:
     - {name: ppo_dr, label: PPO + DR, kind: ppo, run_dir: runs/ppo_dr, seeds: [0, 1, 2, 3, 4]}
     - {name: ppo_dr_wide, label: PPO + wide DR, kind: ppo, run_dir: runs/ppo_dr_wide,
        seeds: [0, 1, 2, 3, 4]}
+    - {name: ppo_dr_hist, label: PPO + DR + history, kind: ppo, run_dir: runs/ppo_dr_history,
+       seeds: [0, 1, 2, 3, 4]}
     - {name: bc_100, label: BC 100 demos, kind: mlp, run_dir: runs/bc/n_100, seeds: [0, 1, 2, 3, 4]}
     - {name: dagger_100, label: DAgger 100 episodes, kind: mlp, run_dir: runs/dagger/b_100,
        seeds: [0, 1, 2, 3, 4]}
@@ -98,3 +100,11 @@ robustness:
       policies: [bc_100, dagger_100]
       families: [delay, obs_noise]
       reference: {policy: ppo, seed: 3, label: PPO expert (seed 3)}
+    robustness_history.png:
+      title: Does a short memory help? PPO + DR with the last 4 observations and actions
+      policies: [ppo, ppo_dr, ppo_dr_hist]
+      shade_outside_dr: true
+    robustness_history_new_shifts.png:
+      title: Does a short memory help with delay and sensor noise?
+      policies: [ppo, ppo_dr, ppo_dr_hist]
+      families: [delay, obs_noise]

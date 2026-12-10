@@ -181,14 +181,14 @@ def collect_demos(
 
 def main() -> None:
     from rpl.bc import load_bc_config
-    from rpl.policies import load_ppo_policy
+    from rpl.policies import load_expert_policy
 
     parser = argparse.ArgumentParser(description="Record expert demos for BC.")
     parser.add_argument("--config", default="configs/bc.yaml")
     args = parser.parse_args()
 
     env_cfg, cfg = load_bc_config(args.config)
-    expert = load_ppo_policy(cfg.expert_run_dir)
+    expert = load_expert_policy(cfg.expert_run_dir)
 
     for name, start, n, path in [
         ("train", cfg.demo_seed_start, cfg.demo_episodes, cfg.demo_path),

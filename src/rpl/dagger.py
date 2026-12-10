@@ -229,7 +229,7 @@ def run_one(
 
 
 def main() -> None:
-    from rpl.policies import load_ppo_policy
+    from rpl.policies import load_expert_policy
 
     parser = argparse.ArgumentParser(description="Run DAgger for each label budget and seed.")
     parser.add_argument("--config", default="configs/dagger.yaml")
@@ -240,7 +240,7 @@ def main() -> None:
     env_cfg, cfg, bc_cfg = load_dagger_config(args.config)
     pool = DemoSet.load(bc_cfg.demo_path)
     val = DemoSet.load(bc_cfg.val_demo_path)
-    expert = load_ppo_policy(bc_cfg.expert_run_dir)
+    expert = load_expert_policy(bc_cfg.expert_run_dir)
 
     for budget in args.budgets or cfg.budgets:
         print(

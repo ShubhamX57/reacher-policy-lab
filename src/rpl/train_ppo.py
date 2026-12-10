@@ -6,6 +6,7 @@
 For each seed this writes:
     runs/ppo/seed_<s>/model.zip            trained network (not committed to git)
     runs/ppo/seed_<s>/obs_norm.npz         observation scaling used in training
+    runs/ppo/seed_<s>/policy_info.json     how to load it (observation history length)
     results/ppo/seed_<s>/learning_curve.csv  validation scores during training
     results/ppo/seed_<s>/test_metrics.json   final score on the 100 test episodes
     results/ppo/seed_<s>/test_episodes.csv   per-episode test results
@@ -21,6 +22,9 @@ Validation and test episodes always use the default physics, so the numbers
 in learning_curve.csv and test_metrics.json mean the same thing for both
 kinds of run. Robustness to shifted physics is measured separately by
 rpl.robustness.
+
+With `obs_history: k` the policy sees its last k observations and actions
+instead of only the current observation (see rpl.history).
 """
 
 from __future__ import annotations
@@ -52,7 +56,8 @@ from rpl.evaluate import (
     summarise,
     validation_seeds,
 )
-from rpl.policies import ObsNormaliser, PPOPolicy
+from rpl.history import HistoryWrapper
+from rpl.policies import ObsNormaliser, PPOPolicy, save_policy_info
 from rpl.randomise import DomainRandomisationWrapper, RandomisationRanges
 from rpl.seeding import set_global_seeds
 
@@ -72,6 +77,7 @@ class PPOConfig:
     runs_dir: str = "runs/ppo"
     results_dir: str = "results/ppo"
     randomisation: dict[str, list[float]] | None = None  # None means default physics only
+    obs_history: int = 0  # 0 means the policy sees only the current observation
 
     def __post_init__(self) -> None:
         if self.total_timesteps <= 0 or self.n_envs <= 0:
@@ -89,6 +95,8 @@ class PPOConfig:
             )
         if self.randomisation is not None:
             self.ranges()  # fails early on bad keys or ranges
+        if self.obs_history < 0:
+            raise ValueError("obs_history must be >= 0")
 
     def ranges(self) -> RandomisationRanges | None:
         if self.randomisation is None:
@@ -151,9 +159,17 @@ class LearningCurveCallback(BaseCallback):
 
     FIELDS = ("timesteps", "wall_time_s", "success_rate", "final_distance_mean", "return_mean")
 
-    def __init__(self, env_cfg: EnvConfig, every: int, n_episodes: int, csv_path: Path) -> None:
+    def __init__(
+        self,
+        env_cfg: EnvConfig,
+        every: int,
+        n_episodes: int,
+        csv_path: Path,
+        obs_history: int = 0,
+    ) -> None:
         super().__init__()
         self.env_cfg = env_cfg
+        self.obs_history = obs_history
         self.every = every
         self.seeds = validation_seeds(n_episodes)
         self.csv_path = csv_path
@@ -171,7 +187,7 @@ class LearningCurveCallback(BaseCallback):
         venv = self.model.get_env()
         normaliser = normaliser_from_vecnormalize(venv) if isinstance(venv, VecNormalize) else None
         assert isinstance(self.model, PPO)
-        return PPOPolicy(self.model, normaliser)
+        return PPOPolicy(self.model, normaliser, history=self.obs_history)
 
     def _on_step(self) -> bool:
         if self.num_timesteps >= self.next_eval:
@@ -216,7 +232,12 @@ def train_one_seed(env_cfg: EnvConfig, cfg: PPOConfig, seed: int) -> dict[str, f
 
     def make_train_env() -> gym.Env:
         env = make_env(env_cfg)
-        return env if ranges is None else DomainRandomisationWrapper(env, ranges)
+        if ranges is not None:
+            env = DomainRandomisationWrapper(env, ranges)
+        if cfg.obs_history > 0:
+            # Outermost, so it remembers the action the policy chose before any noise
+            env = HistoryWrapper(env, cfg.obs_history)
+        return env
 
     venv = make_vec_env(make_train_env, n_envs=cfg.n_envs, seed=seed)
     gamma = float(cfg.hyperparams.get("gamma", 0.99))
@@ -227,23 +248,30 @@ def train_one_seed(env_cfg: EnvConfig, cfg: PPOConfig, seed: int) -> dict[str, f
 
     model = PPO("MlpPolicy", venv, seed=seed, device="cpu", verbose=0, **build_hyperparams(cfg))
     callback = LearningCurveCallback(
-        env_cfg, cfg.eval_every_steps, cfg.eval_episodes, res_dir / "learning_curve.csv"
+        env_cfg,
+        cfg.eval_every_steps,
+        cfg.eval_episodes,
+        res_dir / "learning_curve.csv",
+        obs_history=cfg.obs_history,
     )
 
     physics = "randomised physics" if ranges is not None else "default physics"
-    print(f"seed {seed}: training for {cfg.total_timesteps} steps with {physics}")
+    memory = f", last {cfg.obs_history} observations" if cfg.obs_history else ""
+    print(f"seed {seed}: training for {cfg.total_timesteps} steps with {physics}{memory}")
     start = time.perf_counter()
     model.learn(total_timesteps=cfg.total_timesteps, callback=callback)
     train_time = time.perf_counter() - start
 
     model.save(run_dir / "model.zip")
+    save_policy_info(run_dir, cfg.obs_history)
     normaliser = None
     if isinstance(venv, VecNormalize) and cfg.normalise_obs:
         normaliser = normaliser_from_vecnormalize(venv)
         normaliser.save(run_dir / "obs_norm.npz")
     venv.close()
 
-    summary = evaluate_and_save(PPOPolicy(model, normaliser), env_cfg, cfg.test_episodes, res_dir)
+    policy = PPOPolicy(model, normaliser, history=cfg.obs_history)
+    summary = evaluate_and_save(policy, env_cfg, cfg.test_episodes, res_dir)
     save_json(
         {
             "seed": seed,

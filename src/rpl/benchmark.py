@@ -130,7 +130,9 @@ def load_policies(ppo_run: str | None, mlp_model: str | None) -> dict[str, Polic
         ppo = load_ppo_policy(ppo_run)
         policies["ppo"] = ppo
         # The same network through SB3's predict, to show what calling it directly saves
-        policies["ppo_via_predict"] = PPOPolicy(ppo.model, ppo.normaliser, direct=False)
+        policies["ppo_via_predict"] = PPOPolicy(
+            ppo.model, ppo.normaliser, direct=False, history=ppo.history_length
+        )
     elif ppo_run:
         print(f"no PPO model in {ppo_run}, skipping it")
     if mlp_model and Path(mlp_model).is_file():

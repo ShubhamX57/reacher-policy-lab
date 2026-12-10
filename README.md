@@ -100,6 +100,7 @@ run the learner in the environment and query the expert while it does, which BC 
 ```bash
 python -m rpl.train_ppo --config configs/ppo_dr.yaml        # PPO + DR, 5 seeds
 python -m rpl.train_ppo --config configs/ppo_dr_wide.yaml   # optional ablation, wider ranges
+python -m rpl.train_ppo --config configs/ppo_dr_history.yaml   # PPO + DR with a short memory
 python -m rpl.robustness --config configs/robustness.yaml   # every policy, every condition
 python -m rpl.summarise_robustness --dr-config configs/ppo_dr.yaml
 ```
@@ -154,6 +155,15 @@ I first tried wider ranges that also covered the medium level (`configs/ppo_dr_w
 On a practice run, judged on validation seeds, training was much slower and the policy did
 badly even with default physics, so I narrowed the ranges before the real runs. The wide
 config is kept as an ablation, and the full 5-seed run in the results confirms the problem.
+
+**DR with a short memory.** The DR policy only sees the current observation, so it cannot
+tell a heavy arm from a light one. It has to find one way of moving that is good enough for
+all of them. `configs/ppo_dr_history.yaml` is the same DR run, except that the policy gets
+its last 4 observations and the 4 actions it took (`obs_history: 4`, 80 ms). From that it
+could in principle notice how the arm is responding and adjust. In the first results plain
+DR did no better than PPO with a heavier arm or action noise, so those are the shifts to
+watch. The memory is built by `src/rpl/history.py`, the same code in the training env and
+inside `PPOPolicy` at test time, and a test checks that both give exactly the same input.
 
 **BC and DAgger under shift.** The robustness test also covers BC with 100 demos and DAgger
 with a budget of 100 episodes (5,000 expert labels each). At that budget both came close to
@@ -473,8 +483,9 @@ This section grows with each stage. So far:
   try it.
 - BC and DAgger were tested under shift at one budget only (5,000 labels), and the expert's
   own robustness score comes from a single seed.
-- The DR policy only sees the current observation, with no memory of earlier steps, so it
-  cannot really tell which physics it is in. It has to learn one behaviour that works well
-  enough across all of them, reacting only to how the arm is moving right now.
-- This is a simulated arm with perfect, noise-free observations. Nothing here has been run
-  on real hardware.
+- The main DR policy only sees the current observation, with no memory of earlier steps, so
+  it cannot really tell which physics it is in. It has to learn one behaviour that works
+  well enough across all of them. The version with a 4-step memory is one small try at
+  this, with one history length that was not tuned.
+- This is a simulated arm. Training always used perfect, noise-free observations, and
+  sensor noise is only tested as a shift. Nothing here has been run on real hardware.
