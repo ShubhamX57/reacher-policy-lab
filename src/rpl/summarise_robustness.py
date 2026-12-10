@@ -202,9 +202,9 @@ def plot_figure(
         return False
     if missing:
         print(f"  {out_path.name}: no results yet for {missing}, drawn without them")
-    ref = spec.get("reference")
+    ref: dict[str, Any] = spec.get("reference") or {}
     ref_runs = None
-    if ref is not None and ref["policy"] in runs and int(ref["seed"]) in runs[ref["policy"]]:
+    if ref and ref["policy"] in runs and int(ref["seed"]) in runs[ref["policy"]]:
         ref_runs = runs[ref["policy"]][int(ref["seed"])]
 
     families = cfg.score_families

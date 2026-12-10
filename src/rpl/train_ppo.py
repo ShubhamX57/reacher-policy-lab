@@ -131,9 +131,12 @@ def load_ppo_config(path: str | Path) -> tuple[EnvConfig, PPOConfig]:
 
 
 def normaliser_from_vecnormalize(venv: VecNormalize) -> ObsNormaliser:
+    rms = venv.obs_rms
+    if isinstance(rms, dict):  # only happens with dict observations, which Reacher does not have
+        raise TypeError("expected a single observation array, got a dict")
     return ObsNormaliser(
-        mean=venv.obs_rms.mean.copy(),
-        var=venv.obs_rms.var.copy(),
+        mean=rms.mean.copy(),
+        var=rms.var.copy(),
         epsilon=float(venv.epsilon),
         clip_obs=float(venv.clip_obs),
     )
@@ -167,6 +170,7 @@ class LearningCurveCallback(BaseCallback):
     def current_policy(self) -> PPOPolicy:
         venv = self.model.get_env()
         normaliser = normaliser_from_vecnormalize(venv) if isinstance(venv, VecNormalize) else None
+        assert isinstance(self.model, PPO)
         return PPOPolicy(self.model, normaliser)
 
     def _on_step(self) -> bool:

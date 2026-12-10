@@ -220,13 +220,13 @@ def main() -> None:
     plot_comparison(comparison, dagger_dir / "dagger_vs_bc.png", expert)
     plot_rounds(dagger_dir, dagger_dir / "rounds.png")
 
-    bc, dagger = comparison["bc"], comparison["dagger"]
-    assert isinstance(bc, dict) and isinstance(dagger, dict)
+    bc, dagger, matched = comparison["bc"], comparison["dagger"], comparison["matched_labels"]
+    assert isinstance(bc, dict) and isinstance(dagger, dict) and isinstance(matched, list)
     print(
         "labels | BC success      | DAgger success  | own-state err BC / DAgger | "
         "own / expert-state err BC / DAgger"
     )
-    for n in comparison["matched_labels"]:  # type: ignore[union-attr]
+    for n in matched:
         b, d = bc[n], dagger[n]
         bs, ds = b["success_rate"], d["success_rate"]
         bg, dg = b["expert_gap_mean"]["mean"], d["expert_gap_mean"]["mean"]

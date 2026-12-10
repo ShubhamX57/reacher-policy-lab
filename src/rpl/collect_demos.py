@@ -133,8 +133,11 @@ def record_episode(
         label = np.asarray(expert(obs), dtype=np.float32)
         observations.append(np.asarray(obs, dtype=np.float32))
         actions.append(label)
-        use_expert = actor is None or (expert_prob > 0 and rng.random() < expert_prob)
-        played = label if use_expert else np.asarray(actor(obs), dtype=np.float32)
+        if actor is None:
+            played = label
+        else:
+            use_expert = rng is not None and expert_prob > 0 and rng.random() < expert_prob
+            played = label if use_expert else np.asarray(actor(obs), dtype=np.float32)
         obs, _, terminated, truncated, info = env.step(played)
         done = terminated or truncated
     return (

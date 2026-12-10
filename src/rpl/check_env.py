@@ -76,7 +76,7 @@ def main() -> None:
     print(f"first obs (seed {seed}): {np.array2string(obs, precision=3)}")
     print(f"start distance: {info['distance'] * 100:.2f} cm")
 
-    zero_action = np.zeros(env.action_space.shape, dtype=np.float32)
+    zero_action = np.zeros(2, dtype=np.float32)  # Reacher has 2 joint torques
     policies: dict[str, Policy] = {
         "zero": lambda _obs: zero_action,
         "random": lambda _obs: env.action_space.sample(),

@@ -5,6 +5,7 @@ __pycache__/
 venv/
 .pytest_cache/
 .ruff_cache/
+.mypy_cache/
 build/
 dist/
 # Big training outputs stay out of git. The small CSV/JSON files in results/ do get committed.

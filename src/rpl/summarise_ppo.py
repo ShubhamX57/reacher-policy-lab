@@ -136,9 +136,10 @@ def main() -> None:
     plot_learning_curves(results_dir, results_dir / "learning_curves.png")
 
     across = summary["across_seeds"]
-    assert isinstance(across, dict)
+    per_seed = summary["per_seed"]
+    assert isinstance(across, dict) and isinstance(per_seed, dict)
     print(f"seeds: {summary['seeds']}")
-    for seed, m in summary["per_seed"].items():  # type: ignore[union-attr]
+    for seed, m in per_seed.items():
         print(
             f"  seed {seed}: success {m['success_rate'] * 100:5.1f}% | "
             f"final dist {m['final_distance_mean'] * 100:5.2f} cm"

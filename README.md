@@ -44,6 +44,7 @@ On Linux without a GPU, install CPU PyTorch first to avoid large CUDA downloads:
 ```bash
 pytest                                   # fast tests (slow ones skipped)
 ruff check . && ruff format --check .    # lint
+mypy                                     # type check (settings in pyproject.toml)
 python -m rpl.check_env                  # environment sanity check + trivial baselines
 ```
 

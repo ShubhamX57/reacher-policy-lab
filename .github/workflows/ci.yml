@@ -28,6 +28,8 @@ jobs:
         run: |
           ruff check .
           ruff format --check .
+      - name: Type check
+        run: mypy
       - name: Fast tests (slow tests are excluded by pyproject addopts)
         run: pytest
       - name: Environment smoke run
