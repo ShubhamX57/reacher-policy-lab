@@ -11,7 +11,9 @@ What it measures:
                            Random actions, so only the simulator is timed.
     policy call time       microseconds for one action from one observation,
                            which is what a controller running at 50 Hz pays
-                           every step (Reacher's step is 0.02 s).
+                           every step (Reacher's step is 0.02 s). PPO is timed
+                           twice: calling its actor directly, as rpl does, and
+                           through SB3's model.predict.
     evaluation time        seconds to play the 100 test episodes.
 
 Each timing is repeated and the median is kept, so one slow run (the OS doing
@@ -120,12 +122,15 @@ def profile_evaluation(env: gym.Env, policy: Policy, seeds: Sequence[int], top: 
 
 
 def load_policies(ppo_run: str | None, mlp_model: str | None) -> dict[str, Policy]:
-    """The zero policy always, plus PPO and the MLP if their files exist."""
+    """The zero policy always, plus PPO (two ways) and the MLP if their files exist."""
     policies: dict[str, Policy] = {"zero": ZeroPolicy()}
     if ppo_run and (Path(ppo_run) / "model.zip").is_file():
-        from rpl.policies import load_ppo_policy
+        from rpl.policies import PPOPolicy, load_ppo_policy
 
-        policies["ppo"] = load_ppo_policy(ppo_run)
+        ppo = load_ppo_policy(ppo_run)
+        policies["ppo"] = ppo
+        # The same network through SB3's predict, to show what calling it directly saves
+        policies["ppo_via_predict"] = PPOPolicy(ppo.model, ppo.normaliser, direct=False)
     elif ppo_run:
         print(f"no PPO model in {ppo_run}, skipping it")
     if mlp_model and Path(mlp_model).is_file():

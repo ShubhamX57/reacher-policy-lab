@@ -11,7 +11,21 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
+import torch
+from gymnasium import spaces
 from stable_baselines3 import PPO
+from stable_baselines3.common.distributions import DiagGaussianDistribution
+from stable_baselines3.common.policies import ActorCriticPolicy
+from stable_baselines3.common.preprocessing import preprocess_obs
+
+# Saved PPO models carry their learning rate and clip range schedules as pickled
+# functions. Evaluation never uses them, and a pickled function saved with one
+# Python version can fail to load with another, so they are replaced on load.
+EVAL_ONLY_OBJECTS = {
+    "learning_rate": 0.0,
+    "lr_schedule": lambda _: 0.0,
+    "clip_range": lambda _: 0.0,
+}
 
 
 class ZeroPolicy:
@@ -69,23 +83,61 @@ class ObsNormaliser:
             )
 
 
-class PPOPolicy:
-    """A trained PPO model plus its observation scaling. Acts deterministically."""
+def can_call_actor_directly(model: PPO) -> bool:
+    """True for the usual PPO setup: an actor-critic with a plain Gaussian on Box actions.
 
-    def __init__(self, model: PPO, normaliser: ObsNormaliser | None) -> None:
+    For that setup the deterministic action is the Gaussian's mean clipped to the
+    action bounds, which is easy to compute without model.predict.
+    """
+    net = model.policy
+    return (
+        isinstance(net, ActorCriticPolicy)
+        and isinstance(net.action_dist, DiagGaussianDistribution)
+        and not net.squash_output
+        and isinstance(model.action_space, spaces.Box)
+    )
+
+
+class PPOPolicy:
+    """A trained PPO model plus its observation scaling. Acts deterministically.
+
+    By default it calls the actor network directly. That gives the same action as
+    model.predict(obs, deterministic=True), but predict also puts every layer into
+    eval mode and checks its input on every call. The benchmark showed that this
+    extra work took most of the time per action. Pass direct=False to use predict.
+    """
+
+    def __init__(self, model: PPO, normaliser: ObsNormaliser | None, direct: bool = True) -> None:
         self.model = model
         self.normaliser = normaliser
+        self.direct = direct and can_call_actor_directly(model)
 
     def __call__(self, obs: np.ndarray) -> np.ndarray:
         x = self.normaliser(obs) if self.normaliser is not None else obs
+        if self.direct:
+            return self.actor_mean(x)
         action, _ = self.model.predict(x, deterministic=True)
         return np.asarray(action, dtype=np.float32)
 
+    def actor_mean(self, x: np.ndarray) -> np.ndarray:
+        net = self.model.policy
+        assert isinstance(net, ActorCriticPolicy)
+        if net.training:
+            # predict does this on every call. Checking first is much cheaper.
+            net.set_training_mode(False)
+        with torch.no_grad():
+            t = torch.as_tensor(x, dtype=torch.float32).reshape(1, -1)
+            features = net.pi_features_extractor(preprocess_obs(t, net.observation_space))
+            mean = net.action_net(net.mlp_extractor.forward_actor(features))
+        space = self.model.action_space
+        assert isinstance(space, spaces.Box)
+        return np.clip(mean.numpy()[0], space.low, space.high).astype(np.float32)
 
-def load_ppo_policy(run_dir: str | Path) -> PPOPolicy:
+
+def load_ppo_policy(run_dir: str | Path, direct: bool = True) -> PPOPolicy:
     """Load model.zip and, if present, obs_norm.npz from a training run folder."""
     run_dir = Path(run_dir)
-    model = PPO.load(run_dir / "model.zip", device="cpu")
+    model = PPO.load(run_dir / "model.zip", device="cpu", custom_objects=EVAL_ONLY_OBJECTS)
     norm_path = run_dir / "obs_norm.npz"
     normaliser = ObsNormaliser.load(norm_path) if norm_path.exists() else None
-    return PPOPolicy(model, normaliser)
+    return PPOPolicy(model, normaliser, direct=direct)

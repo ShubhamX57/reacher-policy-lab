@@ -1,5 +1,6 @@
 import numpy as np
 import pytest
+import torch
 from stable_baselines3 import PPO
 from stable_baselines3.common.env_util import make_vec_env
 from stable_baselines3.common.vec_env import VecNormalize
@@ -76,3 +77,53 @@ def test_saved_ppo_policy_acts_like_the_original(tmp_path, env_cfg, warmed_vecno
         assert a1.shape == (2,) and a1.dtype == np.float32
         obs, *_ = env.step(a1)
     env.close()
+
+
+def test_direct_actor_call_matches_predict_exactly(env_cfg, warmed_vecnormalize):
+    model = PPO("MlpPolicy", warmed_vecnormalize, seed=0, device="cpu", n_steps=64, batch_size=64)
+    norm = normaliser_from_vecnormalize(warmed_vecnormalize)
+    direct = PPOPolicy(model, norm)
+    via_predict = PPOPolicy(model, norm, direct=False)
+    assert direct.direct and not via_predict.direct
+
+    env = make_env(env_cfg)
+    obs, _ = env.reset(seed=0)
+    for _ in range(100):
+        a = direct(obs)
+        np.testing.assert_array_equal(a, via_predict(obs))
+        assert a.shape == (2,) and a.dtype == np.float32
+        obs, *_ = env.step(a)
+    env.close()
+
+
+def test_direct_actor_call_clips_like_predict(warmed_vecnormalize):
+    model = PPO("MlpPolicy", warmed_vecnormalize, seed=0, device="cpu", n_steps=64, batch_size=64)
+    # A new network's last layer is tiny. Make it big so many means fall outside [-1, 1].
+    with torch.no_grad():
+        model.policy.action_net.weight.mul_(1000.0)
+    direct = PPOPolicy(model, None)
+    via_predict = PPOPolicy(model, None, direct=False)
+    obs = np.random.default_rng(0).normal(size=(50, 10)).astype(np.float32)
+    actions = np.array([direct(o) for o in obs])
+    np.testing.assert_array_equal(actions, np.array([via_predict(o) for o in obs]))
+    assert np.any(np.abs(actions) == 1.0)
+
+
+def test_direct_actor_call_switches_off_training_mode(warmed_vecnormalize):
+    model = PPO("MlpPolicy", warmed_vecnormalize, seed=0, device="cpu", n_steps=64, batch_size=64)
+    model.policy.set_training_mode(True)
+    PPOPolicy(model, None)(np.zeros(10, dtype=np.float32))
+    assert not model.policy.training
+
+
+def test_direct_call_is_not_used_for_state_dependent_noise(warmed_vecnormalize):
+    model = PPO("MlpPolicy", warmed_vecnormalize, use_sde=True, seed=0, device="cpu", n_steps=64)
+    assert not PPOPolicy(model, None).direct
+
+
+def test_loaded_policy_does_not_need_the_saved_schedules(tmp_path, warmed_vecnormalize):
+    model = PPO("MlpPolicy", warmed_vecnormalize, seed=0, device="cpu", n_steps=64, batch_size=64)
+    model.save(tmp_path / "model.zip")
+    loaded = load_ppo_policy(tmp_path)
+    assert loaded.normaliser is None
+    assert loaded.model.lr_schedule(1.0) == 0.0

@@ -161,6 +161,12 @@ This times three things and writes them to `results/benchmark/benchmark.json`:
   per step.
 - seconds to play the 100 test episodes with each policy.
 
+PPO is timed twice. A profile of the first version showed that SB3's `model.predict` spent
+most of each call on setup work, such as putting every layer into eval mode again, rather
+than on the network itself. `PPOPolicy` now calls the actor network directly and clips the
+result the same way. The actions are exactly the same (a test checks this), so no earlier
+result changes. The `ppo_via_predict` row is the old way, kept for comparison.
+
 Each number is the median of 3 repeats, with torch on one thread as in training. The
 numbers depend on the machine, so the file also records the platform and library versions.
 
