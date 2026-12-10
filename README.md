@@ -104,9 +104,15 @@ python -m rpl.robustness --config configs/robustness.yaml   # every policy, ever
 python -m rpl.summarise_robustness --dr-config configs/ppo_dr.yaml
 ```
 
+After adding a condition to `configs/robustness.yaml`, run `rpl.robustness` again for every
+policy. The conditions that were already there come out exactly the same, because the
+policies, the seeds and the noise streams have not changed. `rpl.summarise_robustness`
+stops with a message if some results are older than the config.
+
 `src/rpl/randomise.py` changes the simulator's physics without touching Gymnasium's code.
 It edits the MuJoCo model in place and always starts from the default values, so shifts
-never stack up. Four kinds of shift are tested, each at a mild, medium and strong level:
+never stack up. Delay and noise are done in the wrapper around the env. Six kinds of shift
+are tested, each at a mild, medium and strong level:
 
 | Shift | What changes | Mild | Medium | Strong |
 |---|---|---|---|---|
@@ -114,6 +120,8 @@ never stack up. Four kinds of shift are tested, each at a mild, medium and stron
 | More damping | viscous damping of both joints (default 1.0) | x4 | x8 | x16 |
 | Joint friction | dry friction (MuJoCo `frictionloss`, default 0) | 4 | 8 | 12 |
 | Action noise | Gaussian noise added to every action, then clipped to [-1, 1] | 0.05 | 0.1 | 0.2 |
+| Action delay | each action reaches the arm this many steps late (1 step = 20 ms) | 2 | 3 | 5 |
+| Observation noise | Gaussian noise on every entry of the observation the policy sees | 0.03 | 0.05 | 0.08 |
 
 Why the armature is in "heavier arm": in Reacher's model the joint armature (the motor's
 own rotor inertia) is 1.0, while the links' inertia is around 0.00004. Scaling only the
@@ -123,8 +131,17 @@ score.
 
 The levels were picked before any of the compared policies were tested, using a practice
 PPO policy and validation seeds. The aim was that mild hurts a little and strong hurts a
-lot. Every policy then plays the same 100 test episodes under every condition. Action
-noise is seeded from the episode seed, so all policies meet the same noise.
+lot. Every policy then plays the same 100 test episodes under every condition. Both kinds
+of noise are seeded from the episode seed, so all policies meet the same noise.
+
+The robustness score uses the first four shifts only (12 conditions). Action delay and
+observation noise were added later and are reported on their own, so the score stays
+comparable with the first results. They test two things a real controller meets that the
+first four do not: a slow loop between deciding and acting, and noisy sensing. With a
+delay, the first actions of an episode are zero until the real ones arrive. Observation
+noise uses one std for every entry. Positions are in metres, so 0.03 already means 3 cm
+of noise on the fingertip to target vector, more than the 2 cm success radius. Success is
+still judged on the true positions. Neither shift is in the DR training ranges.
 
 **Domain randomisation (DR).** PPO + DR uses exactly the PPO settings, but each training
 episode gets new physics drawn uniformly from these ranges: mass x0.7 to x1.5, damping
@@ -182,8 +199,8 @@ All policies are scored by `src/rpl/evaluate.py` with the same metrics:
   itself, where a\* is what the expert would have done there. The expert is only asked,
   it never acts. Comparing this with the error on the expert's own states shows
   distribution shift.
-- **robustness score**: mean success rate over the 12 shifted conditions (4 shifts x 3
-  levels). I also report the share of default-physics success that is kept, and the
+- **robustness score**: mean success rate over the 12 shifted conditions of the first four
+  shifts (4 shifts x 3 levels). I also report the share of default-physics success that is kept, and the
   worst condition. The score is the plain mean and not that share, because a policy that
   is bad everywhere would keep a large share of very little.
 

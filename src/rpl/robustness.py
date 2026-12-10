@@ -121,6 +121,11 @@ class RobustnessConfig:
     def scored(self) -> list[Condition]:
         return [c for c in self.conditions if c.family in self.score_families]
 
+    def families(self) -> list[str]:
+        """Every family of shifted conditions, in config order."""
+        shifted = [c.family for c in self.conditions if c.family != DEFAULT_FAMILY]
+        return list(dict.fromkeys(shifted))
+
     def policy(self, name: str) -> PolicyGroup:
         for p in self.policies:
             if p.name == name:
@@ -140,7 +145,7 @@ def load_robustness_config(path: str | Path) -> tuple[EnvConfig, RobustnessConfi
         extra = set(c) - {"name", "family", "shift"}
         if extra:
             raise ValueError(f"condition {c.get('name')}: unknown keys {sorted(extra)}")
-        shift = PhysicsShift(**{k: float(v) for k, v in (c.get("shift") or {}).items()})
+        shift = PhysicsShift.from_dict(c.get("shift") or {})
         conditions.append(Condition(name=str(c["name"]), family=str(c["family"]), shift=shift))
     policies = [PolicyGroup(**p) for p in section.pop("policies", [])]
     return env_config_from_dict(raw), RobustnessConfig(

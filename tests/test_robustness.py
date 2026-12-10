@@ -63,6 +63,17 @@ def test_repo_robustness_config_loads():
     assert len(scored) == 12
     assert all(c.family in ("mass", "damping", "friction", "noise") for c in scored)
     assert "links_only_x10" not in [c.name for c in scored]
+    assert cfg.families() == [
+        "mass",
+        "damping",
+        "friction",
+        "noise",
+        "links_only",
+        "delay",
+        "obs_noise",
+    ]
+    delays = [c.shift.action_delay_steps for c in cfg.conditions if c.family == "delay"]
+    assert delays == [2, 3, 5]
     assert [p.name for p in cfg.policies] == [
         "ppo",
         "ppo_dr",
@@ -74,6 +85,18 @@ def test_repo_robustness_config_loads():
         assert len(spec["policies"]) <= 3
         for name in spec["policies"]:
             cfg.policy(name)
+
+
+@pytest.mark.parametrize("dr_config", ["ppo_dr.yaml", "ppo_dr_wide.yaml"])
+def test_new_shifts_are_outside_both_dr_ranges(dr_config):
+    from rpl.train_ppo import load_ppo_config
+
+    _, cfg = load_robustness_config(REPO_ROOT / "configs" / "robustness.yaml")
+    ranges = load_ppo_config(REPO_ROOT / "configs" / dr_config)[1].ranges()
+    assert ranges is not None
+    for c in cfg.conditions:
+        if c.family in ("delay", "obs_noise"):
+            assert not ranges.contains(c.shift)
 
 
 @pytest.mark.parametrize(

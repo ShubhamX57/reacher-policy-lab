@@ -11,6 +11,9 @@ Reads results/robustness/runs/*.csv from rpl.robustness and writes:
 
 With --dr-config, each shifted condition is also marked as inside or outside
 the ranges PPO + DR was trained on, and the score is split the same way.
+
+The robustness score only uses score_families from the config. The mean success
+of every family, scored or not, is saved too, as family_<name>.
 """
 
 from __future__ import annotations
@@ -48,12 +51,16 @@ FIELD_LABELS = {
     "damping_scale": "joint damping scale",
     "friction": "joint friction",
     "action_noise_std": "action noise std",
+    "action_delay_steps": "action delay (steps of 20 ms)",
+    "obs_noise_std": "observation noise std",
 }
 FAMILY_TITLES = {
     "mass": "Heavier arm",
     "damping": "More joint damping",
     "friction": "Joint friction",
     "noise": "Action noise",
+    "delay": "Action delay",
+    "obs_noise": "Observation noise",
 }
 SCALE_FIELDS = ("mass_scale", "link_mass_scale", "damping_scale")
 
@@ -73,6 +80,17 @@ def read_runs(results_dir: Path) -> Runs:
                 seeds = out.setdefault(row["policy"], {})
                 seeds.setdefault(int(row["seed"]), {})[row["condition"]] = metrics
     return out
+
+
+def missing_conditions(runs: Runs, cfg: RobustnessConfig) -> list[str]:
+    """Policy seeds whose results lack a condition from the config, as messages."""
+    problems = []
+    for policy, seeds in runs.items():
+        for seed, conds in sorted(seeds.items()):
+            missing = [c.name for c in cfg.conditions if c.name not in conds]
+            if missing:
+                problems.append(f"{policy} seed {seed} has no results for {missing}")
+    return problems
 
 
 def changed_fields(shift: PhysicsShift) -> list[str]:
@@ -107,6 +125,9 @@ def seed_scores(
     default = seed_runs[cfg.default.name]["success_rate"]
     scored = cfg.scored()
     out = robustness_score(default, [seed_runs[c.name]["success_rate"] for c in scored])
+    for family in cfg.families():
+        conds = [c for c in cfg.conditions if c.family == family]
+        out[f"family_{family}"] = float(np.mean([seed_runs[c.name]["success_rate"] for c in conds]))
     if ranges is not None:
         for key, inside in (("score_inside_dr_range", True), ("score_outside_dr_range", False)):
             chosen = [c for c in scored if ranges.contains(c.shift) == inside]
@@ -187,7 +208,9 @@ def plot_figure(
     ranges: RandomisationRanges | None,
     out_path: Path,
 ) -> bool:
-    """One panel per scored family, one line per policy.
+    """One panel per family, one line per policy.
+
+    The families come from the plot's `families` entry, or else the scored ones.
 
     Policies without results are left out (with a message). Colours follow the
     order in the config, not the order of what is available, so a policy keeps
@@ -207,7 +230,7 @@ def plot_figure(
     if ref and ref["policy"] in runs and int(ref["seed"]) in runs[ref["policy"]]:
         ref_runs = runs[ref["policy"]][int(ref["seed"])]
 
-    families = cfg.score_families
+    families = list(spec.get("families") or cfg.score_families)
     fig, axes = plt.subplots(
         1, len(families), figsize=(2.9 * len(families), 3.4), sharey=True, constrained_layout=True
     )
@@ -319,6 +342,13 @@ def print_tables(
         print(line)
 
     policies = [n for n in scores]
+    print("\nMean success % by family (scored families marked *)")
+    print("family           | " + " | ".join(f"{scores[n]['label']:>16}" for n in policies))
+    for family in cfg.families():
+        mark = "*" if family in cfg.score_families else " "
+        cells = [_pct(scores[n][f"family_{family}"]).rjust(16) for n in policies]
+        print(f"{family + mark:<16} | " + " | ".join(cells))
+
     print("\nSuccess % by condition (mean +/- std over seeds)")
     print("condition        | " + " | ".join(f"{scores[n]['label']:>16}" for n in policies))
     by_key = {(r["policy"], r["condition"]): r for r in rows}
@@ -346,6 +376,13 @@ def main() -> None:
     runs = read_runs(results_dir)
     if not runs:
         raise FileNotFoundError(f"no results in {results_dir / 'runs'}. Run rpl.robustness first.")
+    problems = missing_conditions(runs, cfg)
+    if problems:
+        print("\n".join(problems))
+        raise SystemExit(
+            "Some results are older than the config. Run python -m rpl.robustness again "
+            "for those policies."
+        )
 
     scores = score_table(runs, cfg, ranges)
     rows = condition_rows(runs, cfg, ranges)

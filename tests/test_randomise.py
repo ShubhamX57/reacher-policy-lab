@@ -58,6 +58,10 @@ def test_bad_shift_values_rejected():
         {"damping_scale": 0.0},
         {"friction": -0.1},
         {"action_noise_std": -0.1},
+        {"obs_noise_std": -0.1},
+        {"action_delay_steps": -1},
+        {"action_delay_steps": 1.5},
+        {"action_delay_steps": True},
     ):
         with pytest.raises(ValueError):
             PhysicsShift(**bad)
@@ -254,4 +258,132 @@ def test_wrapper_needs_reacher():
     env = gym.make("InvertedPendulum-v5")
     with pytest.raises(ValueError, match="does not look like Reacher"):
         PhysicsShiftWrapper(env)
+    env.close()
+
+
+def test_delay_is_stored_as_a_whole_number():
+    shift = PhysicsShift(action_delay_steps=2.0)
+    assert shift.action_delay_steps == 2 and isinstance(shift.action_delay_steps, int)
+
+
+def test_shift_from_dict():
+    shift = PhysicsShift.from_dict({"damping_scale": 4, "action_delay_steps": 3})
+    assert shift.damping_scale == 4.0 and isinstance(shift.damping_scale, float)
+    assert shift.action_delay_steps == 3
+    with pytest.raises(ValueError, match="Unknown shift keys"):
+        PhysicsShift.from_dict({"gravity": 2.0})
+
+
+def test_delay_ranges_sample_whole_numbers():
+    r = RandomisationRanges.from_dict({"action_delay_steps": [0, 3]})
+    assert r.action_delay_steps == (0, 3)
+    rng = np.random.default_rng(0)
+    delays = [r.sample(rng).action_delay_steps for _ in range(200)]
+    assert set(delays) == {0, 1, 2, 3}
+    assert all(isinstance(d, int) for d in delays)
+    assert r.contains(PhysicsShift(action_delay_steps=3))
+    assert not r.contains(PhysicsShift(action_delay_steps=4))
+
+
+def test_switched_off_fields_do_not_change_the_samples():
+    """The fields added later are off by default, so older DR configs sample exactly as before."""
+    r = RandomisationRanges(
+        mass_scale=(0.7, 1.5),
+        damping_scale=(0.5, 4.0),
+        friction=(0.0, 4.0),
+        action_noise_std=(0.0, 0.05),
+    )
+    rng = np.random.default_rng(5)
+    expected = [rng.uniform(0.7, 1.5), rng.uniform(0.5, 4.0), rng.uniform(0.0, 4.0)]
+    expected.append(rng.uniform(0.0, 0.05))
+    s = r.sample(np.random.default_rng(5))
+    got = [s.mass_scale, s.damping_scale, s.friction, s.action_noise_std]
+    assert got == expected
+    assert s.action_delay_steps == 0 and s.obs_noise_std == 0.0
+
+
+@pytest.mark.parametrize("delay", [1, 3])
+def test_delay_applies_each_action_late(env_cfg, delay):
+    rng = np.random.default_rng(0)
+    actions = [rng.uniform(-1, 1, size=2).astype(np.float32) for _ in range(12)]
+    rec = RecordActions(make_env(env_cfg))
+    env = PhysicsShiftWrapper(rec, PhysicsShift(action_delay_steps=delay))
+    delayed = play(env, 4, actions)
+    zero = np.zeros(2, dtype=np.float32)
+    late = [zero] * delay + actions[: len(actions) - delay]
+    np.testing.assert_array_equal(np.array(rec.seen), np.array(late))
+    plain = make_env(env_cfg)
+    np.testing.assert_array_equal(delayed, play(plain, 4, late))
+    env.close()
+    plain.close()
+
+
+def test_delay_starts_again_at_each_reset(env_cfg):
+    rec = RecordActions(make_env(env_cfg))
+    env = PhysicsShiftWrapper(rec, PhysicsShift(action_delay_steps=2))
+    play(env, 0, FIXED_ACTIONS[:5])
+    rec.seen.clear()
+    play(env, 1, FIXED_ACTIONS[:3])
+    np.testing.assert_array_equal(rec.seen[0], np.zeros(2))
+    np.testing.assert_array_equal(rec.seen[1], np.zeros(2))
+    np.testing.assert_array_equal(rec.seen[2], FIXED_ACTIONS[0])
+    env.close()
+
+
+def test_obs_noise_changes_what_the_policy_sees_only(env_cfg):
+    std = 0.05
+    noisy = PhysicsShiftWrapper(make_env(env_cfg), PhysicsShift(obs_noise_std=std))
+    plain = make_env(env_cfg)
+    seen = play(noisy, 7, FIXED_ACTIONS)
+    true = play(plain, 7, FIXED_ACTIONS)
+    diff = seen - true
+    assert seen.dtype == true.dtype
+    assert 0.6 * std < diff.std() < 1.4 * std
+    # The arm itself moves exactly as without noise
+    np.testing.assert_array_equal(noisy.unwrapped.data.qpos, plain.unwrapped.data.qpos)
+    # Same seed, same noise. Another seed, other noise.
+    np.testing.assert_array_equal(play(noisy, 7, FIXED_ACTIONS), seen)
+    other = play(noisy, 8, FIXED_ACTIONS) - play(plain, 8, FIXED_ACTIONS)
+    assert not np.allclose(other, diff)
+    noisy.close()
+    plain.close()
+
+
+def test_final_distance_ignores_obs_noise(env_cfg):
+    noisy = PhysicsShiftWrapper(make_env(env_cfg), PhysicsShift(obs_noise_std=0.08))
+    plain = make_env(env_cfg)
+    for env in (noisy, plain):
+        env.reset(seed=3)
+    for a in FIXED_ACTIONS:
+        *_, info_noisy = noisy.step(a)
+        *_, info_plain = plain.step(a)
+    assert info_noisy["distance"] == info_plain["distance"]
+    noisy.close()
+    plain.close()
+
+
+def test_obs_noise_leaves_action_noise_alone(env_cfg):
+    """Each noise has its own random stream, so switching one on does not move the other."""
+    rec_a = RecordActions(make_env(env_cfg))
+    rec_b = RecordActions(make_env(env_cfg))
+    a = PhysicsShiftWrapper(rec_a, PhysicsShift(action_noise_std=0.1))
+    b = PhysicsShiftWrapper(rec_b, PhysicsShift(action_noise_std=0.1, obs_noise_std=0.05))
+    play(a, 9, FIXED_ACTIONS)
+    play(b, 9, FIXED_ACTIONS)
+    np.testing.assert_array_equal(np.array(rec_a.seen), np.array(rec_b.seen))
+    a.close()
+    b.close()
+
+
+def test_domain_randomisation_can_sample_delay_and_obs_noise(env_cfg):
+    ranges = RandomisationRanges(action_delay_steps=(0, 2), obs_noise_std=(0.0, 0.02))
+    env = DomainRandomisationWrapper(make_env(env_cfg), ranges)
+    seen = set()
+    for seed in range(20):
+        _, info = env.reset(seed=seed)
+        shift = PhysicsShift(**info["physics"])
+        assert ranges.contains(shift)
+        assert len(env.pending) == shift.action_delay_steps
+        seen.add(shift.action_delay_steps)
+    assert seen == {0, 1, 2}
     env.close()

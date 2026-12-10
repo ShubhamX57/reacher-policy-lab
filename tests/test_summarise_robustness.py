@@ -8,6 +8,7 @@ from rpl.summarise_robustness import (
     changed_fields,
     condition_rows,
     family_field,
+    missing_conditions,
     plot_figure,
     read_runs,
     score_table,
@@ -171,3 +172,57 @@ def test_too_many_policies_in_one_plot(setup, tmp_path):
     spec = {"policies": ["a", "b", "a", "b"]}
     with pytest.raises(ValueError, match="at most"):
         plot_figure(runs, cfg, spec, None, tmp_path / "x.png")
+
+
+def test_family_means_include_unscored_families(setup):
+    cfg, runs = setup
+    a = score_table(runs, cfg, None)["a"]
+    # mass: seed 0 (.8 + .4) / 2 = .6, seed 1 (.6 + .2) / 2 = .4
+    assert a["family_mass"]["mean"] == pytest.approx(0.5)
+    assert a["family_links_only"]["mean"] == pytest.approx(0.9)
+    assert "family_default" not in a
+
+
+def test_missing_conditions(setup):
+    cfg, runs = setup
+    assert missing_conditions(runs, cfg) == []
+    del runs["a"][1]["noise_0.3"]
+    assert missing_conditions(runs, cfg) == ["a seed 1 has no results for ['noise_0.3']"]
+
+
+def test_plot_with_chosen_families(setup, tmp_path):
+    cfg, runs = setup
+    spec = {"policies": ["a", "b"], "families": ["links_only"]}
+    assert plot_figure(runs, cfg, spec, None, tmp_path / "links.png")
+    assert (tmp_path / "links.png").stat().st_size > 0
+
+
+def test_new_shift_labels():
+    assert tick_label(3, "action_delay_steps") == "3"
+    assert tick_label(0.05, "obs_noise_std") == "0.05"
+
+
+def test_main_stops_on_results_older_than_the_config(setup, tmp_path, monkeypatch, capsys):
+    import sys
+
+    import yaml
+
+    from rpl.summarise_robustness import main
+
+    conditions = [{"name": c.name, "family": c.family} for c in CONDITIONS[:1]]
+    for c in CONDITIONS[1:]:
+        shift = {k: getattr(c.shift, k) for k in changed_fields(c.shift)}
+        conditions.append({"name": c.name, "family": c.family, "shift": shift})
+    conditions.append({"name": "delay_2", "family": "delay", "shift": {"action_delay_steps": 2}})
+    section = {
+        "results_dir": str(tmp_path),
+        "score_families": ["mass", "noise"],
+        "conditions": conditions,
+        "policies": [{"name": "a", "label": "A", "kind": "ppo", "run_dir": "x", "seeds": [0, 1]}],
+    }
+    path = tmp_path / "rob.yaml"
+    path.write_text(yaml.safe_dump({"robustness": section}))
+    monkeypatch.setattr(sys, "argv", ["summarise_robustness", "--config", str(path)])
+    with pytest.raises(SystemExit, match="older than the config"):
+        main()
+    assert "a seed 0 has no results for ['delay_2']" in capsys.readouterr().out

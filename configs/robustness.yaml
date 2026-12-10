@@ -19,6 +19,8 @@ robustness:
   results_dir: results/robustness
   # Families that count towards the robustness score. links_only is left out
   # on purpose: it is a check that link mass alone barely matters (see below).
+  # delay and obs_noise were added later. They are reported on their own so
+  # the score stays comparable with the first results.
   score_families: [mass, damping, friction, noise]
 
   conditions:
@@ -49,6 +51,20 @@ robustness:
     # Links 10 times heavier but armature unchanged. Expect almost no effect.
     - {name: links_only_x10, family: links_only, shift: {link_mass_scale: 10.0}}
 
+    # Each action reaches the arm late, by 2, 3 or 5 steps (40, 60 or 100 ms).
+    # The first actions of an episode are zero until the real ones arrive.
+    - {name: delay_2, family: delay, shift: {action_delay_steps: 2}}
+    - {name: delay_3, family: delay, shift: {action_delay_steps: 3}}
+    - {name: delay_5, family: delay, shift: {action_delay_steps: 5}}
+
+    # Gaussian noise on every observation entry, like a noisy sensor. Positions
+    # are in metres, so 0.03 is 3 cm on the fingertip to target vector, which
+    # is bigger than the 2 cm success radius. Success is judged on the true
+    # positions.
+    - {name: obs_noise_0.03, family: obs_noise, shift: {obs_noise_std: 0.03}}
+    - {name: obs_noise_0.05, family: obs_noise, shift: {obs_noise_std: 0.05}}
+    - {name: obs_noise_0.08, family: obs_noise, shift: {obs_noise_std: 0.08}}
+
   # kind ppo: Stable-Baselines3 run folder (model.zip, obs_norm.npz).
   # kind mlp: our own PyTorch MLP from BC or DAgger (policy.pt).
   # A group whose run folders do not exist yet is skipped with a message.
@@ -63,6 +79,7 @@ robustness:
 
   # One figure per entry. At most three policies per figure so the colours
   # stay easy to tell apart. The reference is drawn as a grey dashed line.
+  # Without `families` a figure shows the scored families.
   plots:
     robustness_dr.png:
       title: PPO with and without domain randomisation (DR)
@@ -71,4 +88,13 @@ robustness:
     robustness_imitation.png:
       title: BC and DAgger at 5,000 expert labels, under shifted physics
       policies: [bc_100, dagger_100]
+      reference: {policy: ppo, seed: 3, label: PPO expert (seed 3)}
+    robustness_dr_new_shifts.png:
+      title: PPO with and without DR, under shifts DR never trained on
+      policies: [ppo, ppo_dr, ppo_dr_wide]
+      families: [delay, obs_noise]
+    robustness_imitation_new_shifts.png:
+      title: BC and DAgger at 5,000 expert labels, under delay and sensor noise
+      policies: [bc_100, dagger_100]
+      families: [delay, obs_noise]
       reference: {policy: ppo, seed: 3, label: PPO expert (seed 3)}
