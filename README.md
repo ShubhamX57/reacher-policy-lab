@@ -197,6 +197,20 @@ result changes. The `ppo_via_predict` row is the old way, kept for comparison.
 Each number is the median of 3 repeats, with torch on one thread as in training. The
 numbers depend on the machine, so the file also records the platform and library versions.
 
+### GIF of a policy
+
+```bash
+python -m rpl.render --run-dir runs/ppo/seed_3 --label "PPO expert"
+python -m rpl.render --run-dir runs/ppo/seed_3 --label "PPO expert" --condition friction_12
+python -m rpl.render --policy mlp --model runs/dagger/b_100/seed_0/policy.pt --label DAgger
+```
+
+This plays the first 3 test episodes under one condition from `configs/robustness.yaml`
+and writes a GIF to `results/gifs/`. The caption under each frame names the policy and
+the condition, and the last frame of each episode says whether it was a success. It shows
+real time (every second step at 25 frames per second). On Linux without a screen, set
+`MUJOCO_GL=osmesa` or `MUJOCO_GL=egl` first.
+
 ## How evaluation works
 
 All policies are scored by `src/rpl/evaluate.py` with the same metrics:
