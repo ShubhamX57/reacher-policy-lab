@@ -14,3 +14,5 @@ models/
 data/
 *.zip
 !results/.gitkeep
+# The profile report lists file paths from the machine it ran on
+results/benchmark/profile.txt

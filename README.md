@@ -9,6 +9,8 @@ DAgger. Then I check how each one copes when the physics changes.
 Every number on this page comes from a run I actually did, with 5 training seeds per
 method and the same 100 test episodes for every policy. It is all in simulation.
 
+![The PPO expert reaching for three targets](results/gifs/ppo_expert_default.gif)
+
 ## Results at a glance
 
 - **PPO expert:** 96.6% ± 3.4 test success, 0.66 cm mean final distance.
@@ -20,6 +22,16 @@ method and the same 100 test episodes for every policy. It is all in simulation.
 - **Domain randomisation** made PPO much better under extra damping and friction (friction
   12: 53.0% against 27.8%) but cost 12 points on default physics, so overall robustness was
   level (58.6% against 56.9%). Too-wide ranges broke training (42.8% on default physics).
+- **Action delay and sensor noise** were added later as two more shifts. Here the imitation
+  policies held up better than plain PPO. Under observation noise DAgger averaged 58.5% and
+  PPO 43.3%.
+- **Giving the DR policy a short memory** (its last 4 observations and actions) did not
+  help. It did worse on default physics (73.2% against 84.4%) and under shift (48.0% against
+  58.6%), most of all with a heavier arm and with action noise, the shifts it was meant to
+  help with.
+- **Speed:** a profile showed that SB3's `predict` spent most of each call on setup work.
+  Calling the PPO network directly gives exactly the same actions in 23 µs instead of 57 µs
+  on my MacBook.
 
 ## Task and success definition
 
@@ -196,6 +208,7 @@ result changes. The `ppo_via_predict` row is the old way, kept for comparison.
 
 Each number is the median of 3 repeats, with torch on one thread as in training. The
 numbers depend on the machine, so the file also records the platform and library versions.
+`profile.txt` is left out of git, because it is full of file paths from your own machine.
 
 ### GIF of a policy
 
@@ -239,7 +252,7 @@ choosing settings. Expert demos use seeds 10,000 to 10,999 (training) and 20,000
 configs/        YAML configs (every run = config + seed)
 src/rpl/        package code
 tests/          pytest tests (slow ones marked @pytest.mark.slow)
-results/        small result files (CSV/JSON) and plots
+results/        small result files (CSV/JSON), plots and GIFs
 ```
 
 ## Results
@@ -370,7 +383,9 @@ and it needs the expert available to answer questions while the learner runs.
 ### Robustness under shifted physics (5 seeds per policy, 100 test episodes per condition)
 
 Every policy played the same 100 test episodes under every condition. The default-physics
-numbers match the earlier sections exactly, as they should.
+numbers match the earlier sections exactly, as they should. After the delay and noise
+conditions were added I ran every policy again, and all 70 numbers in the table below came
+out exactly the same.
 
 PPO + DR on default physics: 84.4% ± 4.3 test success (seeds: 88, 81, 79, 85, 89%) and
 1.19 cm mean final distance, against 96.6% ± 3.4 and 0.66 cm for plain PPO. PPO + wide DR
@@ -382,11 +397,13 @@ to train, against 7 for plain PPO.
 | PPO | 96.6% ± 3.4 | 56.9% ± 5.7 | 89.6% ± 6.7 | 40.5% ± 5.8 | 13.0% |
 | PPO + DR | 84.4% ± 4.3 | 58.6% ± 4.5 | 83.8% ± 4.3 | 46.1% ± 5.2 | 14.8% |
 | PPO + wide DR | 42.8% ± 12.3 | 31.1% ± 5.6 | 48.7% ± 7.9 | 22.3% ± 4.7 | 4.0% |
+| PPO + DR + history | 73.2% ± 4.3 | 48.0% ± 3.2 | 72.6% ± 5.2 | 35.8% ± 2.5 | 9.6% |
 | BC, 100 demos | 96.8% ± 1.8 | 42.6% ± 2.0 | 79.3% ± 2.9 | 24.2% ± 1.9 | 2.4% |
 | DAgger, 100 episodes | 97.4% ± 0.5 | 51.5% ± 1.2 | 87.0% ± 3.4 | 33.8% ± 1.0 | 7.0% |
 
 The mild levels are the ones inside the PPO + DR training ranges. "Worst condition" is the
-mean over seeds of each seed's lowest success rate.
+mean over seeds of each seed's lowest success rate. PPO + DR + history has its own section
+below.
 
 Success rate (%) in each condition, mean ± std over 5 seeds:
 
@@ -465,6 +482,106 @@ why the robustness score is the plain mean over shifted conditions.
 **The armature check works.** Links 10 times heavier, with the armature left alone, give
 the default-physics result for every policy, to within one episode out of 500.
 
+![The PPO expert with friction 12, stopping short of the target](results/gifs/ppo_expert_friction_12.gif)
+
+### Action delay and observation noise (added later, not in the robustness score)
+
+Same 100 test episodes, same seeds. Success rate (%), mean ± std over 5 seeds:
+
+| Shift | PPO | PPO + DR | PPO + wide DR | BC | DAgger |
+| --- | --- | --- | --- | --- | --- |
+| none | 96.6 ± 3.4 | 84.4 ± 4.3 | 42.8 ± 12.3 | 96.8 ± 1.8 | 97.4 ± 0.5 |
+| delay 2 steps, 40 ms (mild) | 79.8 ± 15.5 | 66.8 ± 7.9 | 32.0 ± 14.4 | 79.8 ± 6.4 | 90.2 ± 2.8 |
+| delay 3 steps, 60 ms (medium) | 49.2 ± 20.6 | 43.6 ± 10.3 | 22.6 ± 9.2 | 42.0 ± 6.4 | 62.2 ± 5.0 |
+| delay 5 steps, 100 ms (strong) | 7.2 ± 7.8 | 11.8 ± 4.7 | 4.8 ± 3.3 | 7.0 ± 3.7 | 10.0 ± 1.2 |
+| observation noise 0.03 (mild) | 78.8 ± 6.2 | 73.4 ± 8.1 | 37.4 ± 6.7 | 86.0 ± 3.4 | 90.0 ± 2.0 |
+| observation noise 0.05 (medium) | 40.8 ± 4.3 | 49.0 ± 9.2 | 25.4 ± 4.8 | 50.8 ± 10.1 | 59.8 ± 10.6 |
+| observation noise 0.08 (strong) | 10.2 ± 3.4 | 18.4 ± 8.5 | 9.8 ± 1.8 | 22.4 ± 6.8 | 25.6 ± 6.9 |
+| **mean over delay levels** | 45.4 ± 13.5 | 40.7 ± 4.0 | 19.8 ± 8.6 | 42.9 ± 4.3 | 54.1 ± 2.4 |
+| **mean over noise levels** | 43.3 ± 3.3 | 46.9 ± 6.3 | 24.2 ± 3.1 | 53.1 ± 6.5 | 58.5 ± 5.3 |
+
+![PPO with and without DR, under delay and observation noise](results/robustness/robustness_dr_new_shifts.png)
+
+![BC and DAgger under delay and observation noise](results/robustness/robustness_imitation_new_shifts.png)
+
+**Here the imitation policies did better than plain PPO.** With the first four shifts, BC
+and DAgger were less robust than PPO. With these two it went the other way:
+
+- **Observation noise:** DAgger averaged 58.5% and BC 53.1%, against 43.3% for PPO. Both
+  gaps are clear (about 5 and 3 standard errors). DAgger and BC are close to each other.
+- **Delay:** DAgger averaged 54.1% against 42.9% for BC, a clear gap (about 5 standard
+  errors). It was also higher than PPO on average (45.4%), but PPO's seeds varied so much
+  under delay (delay 3: 49.2% ± 20.6) that this is not a clear difference.
+
+I have not tested why. One guess is that the BC and DAgger networks, which were trained to
+copy the expert's actions with a squared-error loss, react more gently to small changes in
+their input than the PPO network does. Then noise in the observation would move their
+actions less. DAgger's lead over BC under delay fits the same story as before: a delayed
+arm drifts off the expert's path, and DAgger was trained on states off that path.
+
+**DR did not help with delay or noise.** Neither was in its training ranges, and PPO + DR
+was level with plain PPO on both (40.7% against 45.4% for delay, 46.9% against 43.3% for
+observation noise, both within noise). Wide DR was bad here too.
+
+### PPO + DR with a short memory (5 seeds)
+
+Same DR training as PPO + DR, but the policy sees its last 4 observations and the 4 actions
+it took. Test success on default physics was 73.2% ± 4.3 (seeds: 76, 79, 68, 71, 72%) and
+the mean final distance 1.60 cm, against 84.4% and 1.19 cm without the memory. Each seed
+took about 8 minutes, the same as plain DR.
+
+| Shift family (mean over 3 levels) | PPO | PPO + DR | PPO + DR + history |
+| --- | --- | --- | --- |
+| none (default physics) | 96.6 ± 3.4 | 84.4 ± 4.3 | 73.2 ± 4.3 |
+| heavier arm | 51.5 ± 7.2 | 45.0 ± 5.7 | 29.1 ± 2.6 |
+| more damping | 56.1 ± 5.4 | 65.5 ± 3.1 | 56.5 ± 5.2 |
+| joint friction | 63.9 ± 6.0 | 74.3 ± 5.8 | 70.0 ± 5.5 |
+| action noise | 56.0 ± 7.4 | 49.7 ± 5.9 | 36.6 ± 1.8 |
+| action delay | 45.4 ± 13.5 | 40.7 ± 4.0 | 28.7 ± 7.0 |
+| observation noise | 43.3 ± 3.3 | 46.9 ± 6.3 | 42.0 ± 2.1 |
+| **robustness score (first four shifts)** | 56.9 ± 5.7 | 58.6 ± 4.5 | 48.0 ± 3.2 |
+
+![PPO + DR with and without a memory](results/robustness/robustness_history.png)
+
+![PPO + DR with and without a memory, under delay and observation noise](results/robustness/robustness_history_new_shifts.png)
+
+**The memory did not help, and my hypothesis did not hold.** I expected it to help most with
+a heavier arm and with action noise. Those were exactly where it did worst compared with
+plain DR: 29.1% against 45.0% for a heavier arm and 36.6% against 49.7% for action noise,
+both clear gaps (about 6 and 5 standard errors). It was also worse under delay and with more
+damping. With friction and observation noise it was close to plain DR. Its only better
+result was the strongest observation noise (25.0% against 18.4%).
+
+Part of this is that it simply learned less in the same 3M steps. Its last validation
+points (80, 78, 58, 82 and 64%) were lower than plain DR's, and most seeds were still rising
+at the end (seed 0 went from 62% to 80% over the last 400k steps). But it also lost a slightly bigger share of
+its own default success under shift (66% kept, against 69%), so lower skill is not the
+whole story. My guess, which I have not tested: with 48 inputs instead of 10 the network can
+pick up on how the arm usually responds in training, and a heavier arm or noisy actions
+make that response look unlike anything it has seen. I tried one history length (4) and
+did not tune it, so this says little about memory in general. It does show that adding
+more input is not a free win.
+
+### Benchmark (MacBook, Apple Silicon, Python 3.12, one torch thread)
+
+| What | Env steps per second |
+| --- | --- |
+| plain env | 30,630 |
+| with the shift wrapper and action noise on | 28,253 (8% slower) |
+| with the domain randomisation wrapper | 25,139 (18% slower) |
+
+| Policy | One action (µs) | 100 test episodes (s) |
+| --- | --- | --- |
+| zero (just the simulator) | 0.2 | 0.10 |
+| PPO, calling the network directly | 22.7 | 0.25 |
+| PPO, through SB3's `predict` | 57.3 | 0.44 |
+| MLP from BC | 18.9 | 0.22 |
+
+Calling the PPO network directly is 2.5 times faster per action and makes a full test
+evaluation 1.8 times faster, with exactly the same actions. Either way, one action takes
+well under 0.1 ms, against the 20 ms a 50 Hz controller has per step. The full robustness
+test (20 conditions, 2,000 episodes) took about 5 seconds per policy seed.
+
 ## Limitations and failure cases
 
 This section grows with each stage. So far:
@@ -489,8 +606,9 @@ This section grows with each stage. So far:
   Other levels or ranges would give other numbers, and the DR ranges were narrowed once
   after a practice run, which is a small amount of tuning.
 - The robustness test changes one thing at a time. Real differences between a simulator
-  and a real arm come all at once, and include things not modelled here, such as sensor
-  noise, delays and backlash.
+  and a real arm come all at once, and include things not modelled here, such as backlash.
+  Delay and sensor noise are modelled only in a simple way: a fixed delay, and the same
+  Gaussian noise on every observation entry.
 - PPO + DR used the same 3M steps as plain PPO. Its validation curves were still noisy and
   some were still rising at the end (seed 1 went from 52% to 84% over the last 900k steps),
   so longer training might close some of the 12-point gap on default physics. I did not
@@ -500,6 +618,10 @@ This section grows with each stage. So far:
 - The main DR policy only sees the current observation, with no memory of earlier steps, so
   it cannot really tell which physics it is in. It has to learn one behaviour that works
   well enough across all of them. The version with a 4-step memory is one small try at
-  this, with one history length that was not tuned.
+  this. It did worse, but I tried only one history length, with the same 3M training steps,
+  and its learning curves were still rising, so this is not a fair test of memory in
+  general.
+- The benchmark numbers come from one laptop. They show relative costs, not speeds anyone
+  else will get.
 - This is a simulated arm. Training always used perfect, noise-free observations, and
   sensor noise is only tested as a shift. Nothing here has been run on real hardware.

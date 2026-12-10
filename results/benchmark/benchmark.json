@@ -1,0 +1,33 @@
+{
+  "env_steps_per_second": {
+    "domain_randomisation": 25138.50401307975,
+    "plain": 30630.05838663796,
+    "shift_wrapper_with_noise": 28253.308067867853
+  },
+  "evaluation_seconds": {
+    "mlp": 0.2236779579980066,
+    "ppo": 0.24872512499860022,
+    "ppo_via_predict": 0.4431582499964861,
+    "zero": 0.10442383299960056
+  },
+  "machine": {
+    "gymnasium": "1.4.0",
+    "mujoco": "3.17.0",
+    "platform": "macOS-26.5.2-arm64-arm-64bit",
+    "processor": "arm",
+    "python": "3.12.16",
+    "torch": "2.14.1",
+    "torch_threads": 1
+  },
+  "policy_call_microseconds": {
+    "mlp": 18.905875003838446,
+    "ppo": 22.665457996481564,
+    "ppo_via_predict": 57.29237500054296,
+    "zero": 0.1767089997883886
+  },
+  "settings": {
+    "n_episodes": 100,
+    "n_steps": 20000,
+    "repeats": 3
+  }
+}

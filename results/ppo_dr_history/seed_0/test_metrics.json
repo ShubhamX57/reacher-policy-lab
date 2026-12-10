@@ -1,0 +1,9 @@
+{
+  "final_distance_mean": 0.015290566073260374,
+  "final_distance_median": 0.014449508231928485,
+  "final_distance_std": 0.00842051931890007,
+  "n_episodes": 100,
+  "return_mean": -4.1930851188136735,
+  "smoothness_mean": 0.00039816233409817044,
+  "success_rate": 0.76
+}

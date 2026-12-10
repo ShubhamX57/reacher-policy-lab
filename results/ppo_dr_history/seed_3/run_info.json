@@ -1,0 +1,66 @@
+{
+  "env": {
+    "env_id": "Reacher-v5",
+    "max_episode_steps": 50,
+    "success_threshold_m": 0.02
+  },
+  "platform": "macOS-26.5.2-arm64-arm-64bit",
+  "ppo": {
+    "eval_episodes": 50,
+    "eval_every_steps": 81920,
+    "hyperparams": {
+      "batch_size": 64,
+      "clip_range": 0.2,
+      "ent_coef": 0.0,
+      "gae_lambda": 0.95,
+      "gamma": 0.9,
+      "learning_rate": 0.0003,
+      "n_epochs": 10,
+      "n_steps": 512
+    },
+    "learning_rate_schedule": "linear",
+    "n_envs": 4,
+    "normalise_obs": true,
+    "normalise_reward": true,
+    "obs_history": 4,
+    "randomisation": {
+      "action_noise_std": [
+        0.0,
+        0.05
+      ],
+      "damping_scale": [
+        0.5,
+        4.0
+      ],
+      "friction": [
+        0.0,
+        4.0
+      ],
+      "mass_scale": [
+        0.7,
+        1.5
+      ]
+    },
+    "results_dir": "results/ppo_dr_history",
+    "runs_dir": "runs/ppo_dr_history",
+    "seeds": [
+      0,
+      1,
+      2,
+      3,
+      4
+    ],
+    "test_episodes": 100,
+    "total_timesteps": 2949120
+  },
+  "seed": 3,
+  "train_time_s": 480.4,
+  "versions": {
+    "gymnasium": "1.4.0",
+    "mujoco": "3.17.0",
+    "numpy": "2.2.6",
+    "python": "3.12.16",
+    "stable_baselines3": "2.9.2",
+    "torch": "2.14.1"
+  }
+}
