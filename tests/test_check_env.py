@@ -14,3 +14,17 @@ def test_run_episodes_summary(env):
     assert 0.0 <= stats["success_rate"] <= 1.0
     assert stats["episode_length_mean"] == 50
     assert stats["final_distance_mean"] > 0
+
+
+def test_check_env_runs_on_the_three_joint_arm(monkeypatch, capsys):
+    import sys
+    from pathlib import Path
+
+    from rpl.check_env import main
+
+    config = Path(__file__).resolve().parents[1] / "configs" / "env_reacher3.yaml"
+    monkeypatch.setattr(sys, "argv", ["check_env", "--config", str(config)])
+    main()
+    out = capsys.readouterr().out
+    assert "rpl/Reacher3-v0" in out and "(13,)" in out
+    assert "zero policy" in out and "random policy" in out

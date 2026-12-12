@@ -33,4 +33,6 @@ jobs:
       - name: Fast tests (slow tests are excluded by pyproject addopts)
         run: pytest
       - name: Environment smoke run
-        run: python -m rpl.check_env --config configs/env.yaml
+        run: |
+          python -m rpl.check_env --config configs/env.yaml
+          python -m rpl.check_env --config configs/env_reacher3.yaml

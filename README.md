@@ -9,6 +9,9 @@ DAgger. Then I check how each one copes when the physics changes.
 Every number on this page comes from a run I actually did, with 5 training seeds per
 method and the same 100 test episodes for every policy. It is all in simulation.
 
+I also built a second arm of my own, with 3 joints, written from scratch in MuJoCo XML,
+and ran the same PPO and robustness pipeline on it.
+
 ![The PPO expert reaching for three targets](results/gifs/ppo_expert_default.gif)
 
 ## Results at a glance
@@ -39,6 +42,9 @@ method and the same 100 test episodes for every policy. It is all in simulation.
   50 steps per episode, a new random target each episode.
 - **Success:** the fingertip is less than **2 cm** from the target (x-y distance) at the
   **final step** of the episode. Passing near the target mid-episode does not count.
+- A second environment, `rpl/Reacher3-v0`, is a 3-joint arm I wrote myself. It has the
+  same 50-step episodes and the same success rule. See
+  [A 3-joint arm of my own](#a-3-joint-arm-of-my-own).
 
 ## Setup
 
@@ -224,6 +230,53 @@ the condition, and the last frame of each episode says whether it was a success.
 real time (every second step at 25 frames per second). On Linux without a screen, set
 `MUJOCO_GL=osmesa` or `MUJOCO_GL=egl` first.
 
+### A 3-joint arm of my own
+
+```bash
+python -m rpl.check_env --config configs/env_reacher3.yaml
+python -m rpl.train_ppo --config configs/ppo_reacher3.yaml
+python -m rpl.summarise_ppo --results-dir results/ppo_reacher3
+python -m rpl.robustness --config configs/robustness_reacher3.yaml
+python -m rpl.summarise_robustness --config configs/robustness_reacher3.yaml
+python -m rpl.render --config configs/robustness_reacher3.yaml --run-dir runs/ppo_reacher3/seed_0 --label "PPO 3-joint arm" --out results/gifs/ppo_reacher3_default.gif
+```
+
+`Reacher-v5` comes with Gymnasium, so I also wanted an environment I had built myself.
+`rpl/Reacher3-v0` is a planar arm with 3 joints, written from scratch in MuJoCo XML
+(`src/rpl/assets/reacher3.xml`), with a Gymnasium env class around it
+(`src/rpl/reacher3.py`). Importing `rpl.envs` registers it, so `gymnasium.make` and every
+script here can use it through the `env_id` in a config. The task is the same as before:
+get the fingertip within 2 cm of a random target by the last of 50 steps. What is
+different:
+
+- Three joints for a target on a flat table, so the arm is redundant. Most targets can be
+  reached in many different poses, and the policy has to settle on one.
+- The links are 8, 7 and 6 cm, so with the fingertip the arm reaches 22 cm, about as far
+  as the 2-joint arm. The motors get weaker towards the tip (gear 200, 150 and 100), like
+  an arm whose shoulder carries more load than its wrist.
+- Targets are spread evenly over a ring from 5 to 20 cm around the base. The inner limit
+  keeps them out of the base, where the arm would have to fold up on itself.
+- 3 torques in [-1, 1] and 13 observations: cos and sin of each joint angle, the target's
+  position, the joint velocities, and fingertip minus target.
+- The reward has the same form as in `Reacher-v5`: minus the distance to the target, minus
+  the sum of squared torques.
+
+Joint armature and damping are 1, as in `Reacher-v5`, and the bodies and joints are named
+the same way (`body0`, `joint0`, and so on, then `fingertip`). So the shift wrappers in
+`rpl.randomise` work on both arms without changes, and a shift such as "damping x8" scales
+the same values on both. The robustness config takes its conditions straight from
+`configs/robustness.yaml`, so both arms face exactly the same 20 conditions.
+
+PPO uses the same settings as on `Reacher-v5`, except that it trains for twice as long
+(5,898,240 steps, about 6M). In two practice runs with the 3M steps used for `Reacher-v5`,
+validation success ended at 84% and 72%. With 6M steps the same two seeds both ended at
+94%, so I doubled the budget. I made this choice on validation seeds only.
+
+`tests/test_reacher3.py` runs Gymnasium's own env checker on it, and checks that the
+straight arm really reaches 22 cm, that targets cover the whole ring, that the observation
+is laid out as described above, that the shifts change the arm and leave the target
+alone, and that a tiny PPO run trains end to end.
+
 ## How evaluation works
 
 All policies are scored by `src/rpl/evaluate.py` with the same metrics:
@@ -251,6 +304,7 @@ choosing settings. Expert demos use seeds 10,000 to 10,999 (training) and 20,000
 ```
 configs/        YAML configs (every run = config + seed)
 src/rpl/        package code
+src/rpl/assets/ MuJoCo XML for the 3-joint arm
 tests/          pytest tests (slow ones marked @pytest.mark.slow)
 results/        small result files (CSV/JSON), plots and GIFs
 ```
@@ -623,5 +677,10 @@ This section grows with each stage. So far:
   general.
 - The benchmark numbers come from one laptop. They show relative costs, not speeds anyone
   else will get.
+- The 3-joint arm is my own design and is not a model of any real arm. The link lengths,
+  gears and target ring were picked so the task is about the same size as `Reacher-v5`,
+  then checked with practice runs on validation seeds. Its links have different masses and
+  inertias from the 2-joint arm, so the same shift (for example mass x2) is not exactly the
+  same difficulty on both.
 - This is a simulated arm. Training always used perfect, noise-free observations, and
   sensor noise is only tested as a shift. Nothing here has been run on real hardware.

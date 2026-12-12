@@ -1,0 +1,29 @@
+# PPO on the project's own 3-joint arm (src/rpl/reacher3.py). The settings are
+# the same as configs/ppo.yaml. Only the env, the folders and the number of steps
+# differ. Every run is fully set by this file plus the seed.
+env:
+  env_id: rpl/Reacher3-v0
+  max_episode_steps: 50
+  success_threshold_m: 0.02
+
+ppo:
+  seeds: [0, 1, 2, 3, 4]
+  total_timesteps: 5898240     # 2880 updates of 2048 steps, about 6M (twice Reacher-v5)
+  n_envs: 4
+  normalise_obs: true           # scale each observation feature using running mean and std
+  normalise_reward: true
+  hyperparams:                  # passed straight to stable_baselines3.PPO
+    n_steps: 512                # steps per env before each update (4 x 512 = 2048 per update)
+    batch_size: 64
+    n_epochs: 10
+    gamma: 0.9                  # short horizon: the task only lasts 50 steps
+    gae_lambda: 0.95
+    learning_rate: 0.0003       # starting value, see learning_rate_schedule
+    clip_range: 0.2
+    ent_coef: 0.0
+  learning_rate_schedule: linear  # fall from 0.0003 to 0 over training
+  eval_every_steps: 81920       # learning-curve point every 40 updates
+  eval_episodes: 50             # validation episodes per learning-curve point
+  test_episodes: 100            # final test episodes per seed
+  runs_dir: runs/ppo_reacher3
+  results_dir: results/ppo_reacher3

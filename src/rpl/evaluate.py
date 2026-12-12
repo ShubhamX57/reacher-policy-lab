@@ -48,7 +48,7 @@ import gymnasium as gym
 import numpy as np
 
 from rpl.config import EnvConfig, env_config_from_dict, load_yaml
-from rpl.envs import make_env
+from rpl.envs import action_dim, make_env
 
 Policy = Callable[[np.ndarray], np.ndarray]
 
@@ -272,9 +272,9 @@ def main() -> None:
             parser.error("--model is needed for --policy bc")
         policy = BCPolicy.load(args.model)
     elif args.policy == "zero":
-        policy = ZeroPolicy()
+        policy = ZeroPolicy(action_dim(env_cfg))
     else:
-        policy = RandomPolicy(seed=0)
+        policy = RandomPolicy(seed=0, action_dim=action_dim(env_cfg))
 
     expert = load_expert_policy(args.expert_run_dir) if args.expert_run_dir else None
     summary = evaluate_and_save(policy, env_cfg, args.episodes, args.out, expert=expert)

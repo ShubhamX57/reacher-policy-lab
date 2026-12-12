@@ -1,0 +1,27 @@
+# Robustness test for PPO on the 3-joint arm, under exactly the same 20
+# conditions as the 2-joint arm (taken from configs/robustness.yaml).
+#
+#   python -m rpl.robustness --config configs/robustness_reacher3.yaml
+#   python -m rpl.summarise_robustness --config configs/robustness_reacher3.yaml
+env:
+  env_id: rpl/Reacher3-v0
+  max_episode_steps: 50
+  success_threshold_m: 0.02
+
+robustness:
+  episodes: 100
+  results_dir: results/robustness_reacher3
+  conditions_from: configs/robustness.yaml
+
+  policies:
+    - {name: ppo_reacher3, label: PPO 3-joint arm, kind: ppo, run_dir: runs/ppo_reacher3,
+       seeds: [0, 1, 2, 3, 4]}
+
+  plots:
+    robustness_reacher3.png:
+      title: PPO on the 3-joint arm under shifted physics
+      policies: [ppo_reacher3]
+    robustness_reacher3_new_shifts.png:
+      title: PPO on the 3-joint arm under delay and sensor noise
+      policies: [ppo_reacher3]
+      families: [delay, obs_noise]

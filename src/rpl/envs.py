@@ -1,4 +1,7 @@
-"""Make the Reacher-v5 env and add a success flag to it.
+"""Make the Reacher env and add a success flag to it.
+
+Importing this module also registers the project's own 3-joint arm as
+rpl/Reacher3-v0 (see rpl.reacher3).
 
 We count an episode as a success if the fingertip ends up less than
 `success_threshold_m` (2 cm by default) from the target in the x-y plane.
@@ -15,6 +18,17 @@ import gymnasium as gym
 import numpy as np
 
 from rpl.config import EnvConfig
+
+
+def register_envs() -> None:
+    """Make this project's own envs known to gymnasium.make. Safe to call more than once."""
+    from rpl.reacher3 import ENV_ID
+
+    if ENV_ID not in gym.registry:
+        gym.register(id=ENV_ID, entry_point="rpl.reacher3:Reacher3Env", max_episode_steps=50)
+
+
+register_envs()
 
 
 def fingertip_distance(env: gym.Env) -> float:
@@ -64,6 +78,16 @@ class ReacherSuccessWrapper(gym.Wrapper):
             info["final_distance"] = dist
             info["is_success"] = is_success(dist, self.success_threshold_m)
         return obs, reward, terminated, truncated, info
+
+
+def action_dim(cfg: EnvConfig) -> int:
+    """How many joint torques the env takes (2 for Reacher-v5, 3 for rpl/Reacher3-v0)."""
+    env = make_env(cfg)
+    shape = env.action_space.shape
+    env.close()
+    if shape is None or len(shape) != 1:
+        raise ValueError(f"expected a flat action space, got shape {shape}")
+    return int(shape[0])
 
 
 def make_env(cfg: EnvConfig, **make_kwargs: Any) -> gym.Env:

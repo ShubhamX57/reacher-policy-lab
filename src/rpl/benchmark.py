@@ -43,7 +43,7 @@ import numpy as np
 import torch
 
 from rpl.config import EnvConfig, env_config_from_dict, load_yaml
-from rpl.envs import make_env
+from rpl.envs import action_dim, make_env
 from rpl.evaluate import Policy, evaluate_policy, final_test_seeds, save_json
 from rpl.policies import ZeroPolicy
 from rpl.randomise import (
@@ -121,9 +121,11 @@ def profile_evaluation(env: gym.Env, policy: Policy, seeds: Sequence[int], top: 
     return text.getvalue()
 
 
-def load_policies(ppo_run: str | None, mlp_model: str | None) -> dict[str, Policy]:
+def load_policies(
+    ppo_run: str | None, mlp_model: str | None, n_actions: int = 2
+) -> dict[str, Policy]:
     """The zero policy always, plus PPO (two ways) and the MLP if their files exist."""
-    policies: dict[str, Policy] = {"zero": ZeroPolicy()}
+    policies: dict[str, Policy] = {"zero": ZeroPolicy(n_actions)}
     if ppo_run and (Path(ppo_run) / "model.zip").is_file():
         from rpl.policies import PPOPolicy, load_ppo_policy
 
@@ -221,7 +223,7 @@ def main() -> None:
 
     torch.set_num_threads(1)  # the same setting training and evaluation use
     env_cfg = env_config_from_dict(load_yaml(args.config))
-    policies = load_policies(args.ppo_run, args.mlp_model)
+    policies = load_policies(args.ppo_run, args.mlp_model, action_dim(env_cfg))
     result = run_benchmark(env_cfg, policies, args.steps, args.episodes, args.repeats)
     out = Path(args.out)
     save_json(result, out / "benchmark.json")

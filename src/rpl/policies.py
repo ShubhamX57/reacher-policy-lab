@@ -2,7 +2,8 @@
 
 A policy here is anything you can call as policy(obs) to get an action. obs is
 the raw observation from the env (no normalisation) and the action is a float32
-array of shape (2,) inside [-1, 1].
+array inside [-1, 1], one torque per joint (2 for Reacher-v5, 3 for the
+project's own rpl/Reacher3-v0).
 """
 
 from __future__ import annotations
@@ -34,18 +35,22 @@ EVAL_ONLY_OBJECTS = {
 class ZeroPolicy:
     """Always outputs zero torque."""
 
+    def __init__(self, action_dim: int = 2) -> None:
+        self.action_dim = action_dim
+
     def __call__(self, obs: np.ndarray) -> np.ndarray:
-        return np.zeros(2, dtype=np.float32)
+        return np.zeros(self.action_dim, dtype=np.float32)
 
 
 class RandomPolicy:
     """Uniform random torques, with its own seeded generator so runs repeat."""
 
-    def __init__(self, seed: int) -> None:
+    def __init__(self, seed: int, action_dim: int = 2) -> None:
         self.rng = np.random.default_rng(seed)
+        self.action_dim = action_dim
 
     def __call__(self, obs: np.ndarray) -> np.ndarray:
-        return self.rng.uniform(-1.0, 1.0, size=2).astype(np.float32)
+        return self.rng.uniform(-1.0, 1.0, size=self.action_dim).astype(np.float32)
 
 
 @dataclass(frozen=True)

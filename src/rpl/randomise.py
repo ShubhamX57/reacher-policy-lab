@@ -4,7 +4,7 @@ This is how we get a small taste of the sim-to-real gap: a policy trained in
 one simulator is tested in a simulator with different physics.
 
 What can be changed (all relative to the default Reacher model):
-    mass_scale       heavier arm. Scales the mass and inertia of the two links
+    mass_scale       heavier arm. Scales the mass and inertia of the arm's links
                      and the fingertip, and the joint armature. The armature is
                      the motor's rotor inertia. In Reacher it is 1.0, which is
                      thousands of times the links' own inertia, so scaling the
@@ -36,12 +36,32 @@ import gymnasium as gym
 import mujoco
 import numpy as np
 
-ARM_BODIES = ("body0", "body1", "fingertip")
-ARM_JOINTS = ("joint0", "joint1")
 NOISE_STREAM = 7_001  # extra number mixed into seeds so noise and physics use separate streams
 PHYSICS_STREAM = 7_002
 OBS_NOISE_STREAM = 7_003
 INTEGER_FIELDS = ("action_delay_steps",)
+
+
+def arm_names(model: Any) -> tuple[list[str], list[str]]:
+    """The arm's bodies and joints, found by Reacher's naming.
+
+    Bodies are body0, body1, ... and the fingertip. Joints are joint0, joint1, ...
+    This works for Reacher-v5 (2 joints) and for rpl/Reacher3-v0 (3 joints).
+    """
+
+    def count(kind: Any, prefix: str) -> int:
+        n = 0
+        while mujoco.mj_name2id(model, kind, f"{prefix}{n}") >= 0:
+            n += 1
+        return n
+
+    n_bodies = count(mujoco.mjtObj.mjOBJ_BODY, "body")
+    n_joints = count(mujoco.mjtObj.mjOBJ_JOINT, "joint")
+    has_tip = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, "fingertip") >= 0
+    if n_bodies == 0 or n_bodies != n_joints or not has_tip:
+        raise ValueError("this env does not look like Reacher (arm bodies or joints missing)")
+    bodies = [f"body{i}" for i in range(n_bodies)] + ["fingertip"]
+    return bodies, [f"joint{i}" for i in range(n_joints)]
 
 
 @dataclass(frozen=True)
@@ -149,10 +169,9 @@ class PhysicsShiftWrapper(gym.Wrapper):
     def __init__(self, env: gym.Env, shift: PhysicsShift = PhysicsShift()) -> None:
         super().__init__(env)
         model = env.unwrapped.model  # type: ignore[attr-defined]
-        self._bodies = [mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, b) for b in ARM_BODIES]
-        joint_ids = [mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_JOINT, j) for j in ARM_JOINTS]
-        if min(self._bodies + joint_ids) < 0:
-            raise ValueError("this env does not look like Reacher (arm bodies or joints missing)")
+        bodies, joints = arm_names(model)
+        self._bodies = [mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, b) for b in bodies]
+        joint_ids = [mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_JOINT, j) for j in joints]
         self._dofs = [int(model.jnt_dofadr[j]) for j in joint_ids]
         self._nominal = {
             "body_mass": model.body_mass.copy(),

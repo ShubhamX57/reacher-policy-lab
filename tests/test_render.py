@@ -1,5 +1,6 @@
 import os
 import sys
+from dataclasses import replace
 
 import gymnasium as gym
 import numpy as np
@@ -131,8 +132,9 @@ def test_main_rejects_unknown_condition(monkeypatch):
     not os.environ.get("MUJOCO_GL"),
     reason="only runs when MUJOCO_GL is set, because real rendering needs OpenGL",
 )
-def test_real_render_gives_an_image(env_cfg):
-    env = make_env(env_cfg, render_mode="rgb_array", width=64, height=64)
+@pytest.mark.parametrize("env_id", ["Reacher-v5", "rpl/Reacher3-v0"])
+def test_real_render_gives_an_image(env_cfg, env_id):
+    env = make_env(replace(env_cfg, env_id=env_id), render_mode="rgb_array", width=64, height=64)
     env.reset(seed=0)
     frame = env.render()
     assert frame.shape == (64, 64, 3) and frame.dtype == np.uint8 and frame.std() > 0

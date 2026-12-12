@@ -290,3 +290,22 @@ def test_run_group_rows(tmp_path, env_cfg, capsys):
         reader = csv.DictReader(f)
         assert tuple(reader.fieldnames) == RUN_FIELDS
         assert len(list(reader)) == len(rows)
+
+
+def test_conditions_can_come_from_another_config(tmp_path, monkeypatch):
+    monkeypatch.chdir(REPO_ROOT)
+    env_cfg, cfg = load_robustness_config(REPO_ROOT / "configs" / "robustness_reacher3.yaml")
+    _, main_cfg = load_robustness_config(REPO_ROOT / "configs" / "robustness.yaml")
+    assert env_cfg.env_id == "rpl/Reacher3-v0"
+    assert cfg.conditions == main_cfg.conditions
+    assert cfg.score_families == main_cfg.score_families
+    assert [p.name for p in cfg.policies] == ["ppo_reacher3"]
+
+
+def test_conditions_and_conditions_from_together_rejected(tmp_path):
+    section = {
+        "conditions_from": str(REPO_ROOT / "configs" / "robustness.yaml"),
+        "conditions": [{"name": "default", "family": "default"}],
+    }
+    with pytest.raises(ValueError, match="not both"):
+        load_robustness_config(write_yaml(tmp_path, section))

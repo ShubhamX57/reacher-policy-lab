@@ -134,8 +134,21 @@ class RobustnessConfig:
 
 
 def load_robustness_config(path: str | Path) -> tuple[EnvConfig, RobustnessConfig]:
+    """Read a robustness config.
+
+    Instead of its own list, a config can say `conditions_from: <other config>`
+    to reuse that file's conditions and score_families, so two envs are tested
+    under exactly the same shifts.
+    """
     raw = load_yaml(path)
     section = dict(raw.get("robustness", {}))
+    source = section.pop("conditions_from", None)
+    if source is not None:
+        if "conditions" in section:
+            raise ValueError("give either conditions or conditions_from, not both")
+        other = load_yaml(source).get("robustness", {})
+        section["conditions"] = other.get("conditions", [])
+        section.setdefault("score_families", other.get("score_families", []))
     allowed = set(RobustnessConfig.__dataclass_fields__)
     unknown = set(section) - allowed
     if unknown:

@@ -1,0 +1,65 @@
+<!--
+  A 3-joint planar arm reaching for a target. Written for this project.
+
+  The arm has three links that get shorter towards the tip (8, 7 and 6 cm), so
+  with the fingertip it reaches 22 cm, about as far as the 2-joint Reacher-v5
+  arm. With three joints for a 2-D target there are many ways to reach the same
+  point, so the policy has to pick one.
+
+  Joint armature and damping are 1, as in Reacher-v5, so the shifts in
+  rpl.randomise mean the same thing on both arms. The motors get weaker
+  towards the tip (gear 200, 150, 100), like a real arm whose shoulder motor
+  carries more load than its wrist.
+
+  Body and joint names follow Reacher-v5 (body0, joint0, ..., fingertip,
+  target) so the success check and the shift wrappers find them.
+-->
+<mujoco model="reacher3">
+  <compiler angle="radian" inertiafromgeom="true"/>
+  <default>
+    <joint armature="1" damping="1" limited="true"/>
+    <geom contype="0" conaffinity="0" friction="1 0.1 0.1"/>
+  </default>
+  <option gravity="0 0 -9.81" integrator="RK4" timestep="0.01"/>
+  <visual>
+    <headlight ambient="0.35 0.35 0.35" diffuse="0.45 0.45 0.45" specular="0 0 0"/>
+  </visual>
+  <asset>
+    <texture name="grid" type="2d" builtin="checker" rgb1="0.72 0.74 0.77" rgb2="0.66 0.68 0.71" width="200" height="200"/>
+    <material name="grid" texture="grid" texrepeat="20 20" reflectance="0" specular="0"/>
+  </asset>
+
+  <worldbody>
+    <geom name="floor" type="plane" pos="0 0 0" size="1 1 10" material="grid"/>
+    <geom name="base" type="cylinder" fromto="0 0 0 0 0 0.02" size=".013" rgba="0.3 0.3 0.35 1"/>
+
+    <body name="body0" pos="0 0 .01">
+      <joint name="joint0" type="hinge" axis="0 0 1" pos="0 0 0" limited="false"/>
+      <geom name="link0" type="capsule" fromto="0 0 0 0.08 0 0" size=".011" rgba="0.15 0.45 0.75 1"/>
+      <body name="body1" pos="0.08 0 0">
+        <joint name="joint1" type="hinge" axis="0 0 1" pos="0 0 0" range="-2.8 2.8"/>
+        <geom name="link1" type="capsule" fromto="0 0 0 0.07 0 0" size=".01" rgba="0.15 0.45 0.75 1"/>
+        <body name="body2" pos="0.07 0 0">
+          <joint name="joint2" type="hinge" axis="0 0 1" pos="0 0 0" range="-2.8 2.8"/>
+          <geom name="link2" type="capsule" fromto="0 0 0 0.06 0 0" size=".009" rgba="0.15 0.45 0.75 1"/>
+          <body name="fingertip" pos="0.07 0 0">
+            <geom name="fingertip" type="sphere" pos="0 0 0" size=".01" rgba="0.0 0.72 0.58 1"/>
+          </body>
+        </body>
+      </body>
+    </body>
+
+    <!-- The target moves on two slide joints so reset can place it anywhere -->
+    <body name="target" pos="0 0 .01">
+      <joint name="target_x" type="slide" axis="1 0 0" pos="0 0 0" range="-.27 .27" armature="0" damping="0"/>
+      <joint name="target_y" type="slide" axis="0 1 0" pos="0 0 0" range="-.27 .27" armature="0" damping="0"/>
+      <geom name="target" type="sphere" pos="0 0 0" size=".009" rgba="0.9 0.25 0.2 1"/>
+    </body>
+  </worldbody>
+
+  <actuator>
+    <motor joint="joint0" gear="200" ctrllimited="true" ctrlrange="-1 1"/>
+    <motor joint="joint1" gear="150" ctrllimited="true" ctrlrange="-1 1"/>
+    <motor joint="joint2" gear="100" ctrllimited="true" ctrlrange="-1 1"/>
+  </actuator>
+</mujoco>

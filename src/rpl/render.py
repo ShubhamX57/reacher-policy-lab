@@ -27,7 +27,7 @@ import gymnasium as gym
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
-from rpl.envs import make_env
+from rpl.envs import action_dim, make_env
 from rpl.evaluate import Policy, final_test_seeds
 from rpl.randomise import PhysicsShiftWrapper
 from rpl.robustness import load_robustness_config
@@ -116,7 +116,9 @@ def episode_images(
     return images, [frame_ms] * (len(frames) - 1) + [hold_ms]
 
 
-def load_any_policy(kind: str, run_dir: str | None, model: str | None) -> Policy:
+def load_any_policy(
+    kind: str, run_dir: str | None, model: str | None, n_actions: int = 2
+) -> Policy:
     from rpl.policies import RandomPolicy, ZeroPolicy
 
     if kind == "ppo":
@@ -132,9 +134,9 @@ def load_any_policy(kind: str, run_dir: str | None, model: str | None) -> Policy
             raise ValueError("--model is needed for --policy mlp")
         return BCPolicy.load(model)
     if kind == "zero":
-        return ZeroPolicy()
+        return ZeroPolicy(n_actions)
     if kind == "random":
-        return RandomPolicy(seed=0)
+        return RandomPolicy(seed=0, action_dim=n_actions)
     raise ValueError(f"unknown policy kind {kind!r}")
 
 
@@ -156,7 +158,7 @@ def main() -> None:
     conditions = {c.name: c for c in cfg.conditions}
     if args.condition not in conditions:
         parser.error(f"no condition {args.condition!r}. Choose from {sorted(conditions)}")
-    policy = load_any_policy(args.policy, args.run_dir, args.model)
+    policy = load_any_policy(args.policy, args.run_dir, args.model, action_dim(env_cfg))
     label = args.label or args.policy
     default_name = f"{label}_{args.condition}".lower().replace(" ", "_")
     out = Path(args.out or f"results/gifs/{default_name}.gif")

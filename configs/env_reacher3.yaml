@@ -1,0 +1,12 @@
+# The project's own 3-joint arm (src/rpl/reacher3.py, src/rpl/assets/reacher3.xml).
+# Same episode length and success rule as Reacher-v5.
+#
+#   python -m rpl.check_env --config configs/env_reacher3.yaml
+env:
+  env_id: rpl/Reacher3-v0
+  max_episode_steps: 50
+  success_threshold_m: 0.02
+
+check:
+  seed: 0
+  n_episodes: 100

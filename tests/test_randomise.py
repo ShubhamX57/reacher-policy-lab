@@ -5,13 +5,14 @@ import pytest
 
 from rpl.envs import make_env
 from rpl.randomise import (
-    ARM_BODIES,
-    ARM_JOINTS,
     DomainRandomisationWrapper,
     PhysicsShift,
     PhysicsShiftWrapper,
     RandomisationRanges,
 )
+
+ARM_BODIES = ("body0", "body1", "fingertip")
+ARM_JOINTS = ("joint0", "joint1")
 
 
 class RecordActions(gym.Wrapper):
